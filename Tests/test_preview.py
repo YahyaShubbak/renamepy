@@ -58,7 +58,7 @@ def _parent(files=(), *, prefix="", additional="", camera=False, lens=False, dat
     parent.custom_order = list(order or ["Date", "Prefix", "Additional", "Camera", "Lens", "Number"])
     parent.exif_method = exif_method
     parent.exif_service.batch_get_raw_metadata.side_effect = (
-        lambda paths, chunk_size=50: {p: (raw or {}).get(os.path.basename(p), {}) for p in paths}
+        lambda paths, chunk_size=50, **_kw: {p: (raw or {}).get(os.path.basename(p), {}) for p in paths}
     )
     parent.log = lambda msg: None
     return parent

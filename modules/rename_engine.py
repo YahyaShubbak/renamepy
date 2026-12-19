@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import time
 import datetime
 from collections import defaultdict
 from dataclasses import dataclass
@@ -64,6 +65,18 @@ def _date_from_mtime(path: str) -> Optional[str]:
         return datetime.datetime.fromtimestamp(os.path.getmtime(path)).strftime('%Y%m%d')
     except (OSError, OverflowError, ValueError):
         return None
+
+
+def _format_duration(seconds: float) -> str:
+    """Rough duration for a progress message ("40 s", "3 min", "1 h 5 min")."""
+    seconds = max(0, int(round(seconds)))
+    if seconds < 60:
+        return f"{max(5, -(-seconds // 5) * 5)} s"
+    minutes = -(-seconds // 60)
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours} h {minutes} min" if minutes else f"{hours} h"
 
 
 class PlanningCancelled(Exception):
@@ -188,6 +201,9 @@ class RenamePlanner:
         Uses ExifService.batch_get_raw_metadata() to issue a single ExifTool
         IPC call per chunk of ~50 files instead of one call per file.
 
+        Raises:
+            PlanningCancelled: if the user cancels while metadata is read.
+
         Returns:
             Cache dictionary mapping file_path to the dict of
             :func:`cache_entry_from_raw` (or None if nothing could be read).
@@ -200,17 +216,46 @@ class RenamePlanner:
         if not paths:
             return exif_cache
 
-        self._progress("Reading metadata...")
         # Reuse the raw metadata the continuous counter map already fetched
         raw = dict(self._continuous_raw_cache)
         remaining = [p for p in paths if p not in raw]
         if remaining:
-            self._progress(f"Batch-extracting EXIF for {len(remaining)} files...")
-            raw.update(self.exif_service.batch_get_raw_metadata(remaining, chunk_size=50))
+            raw.update(self._read_raw_metadata(remaining))
 
         for path in paths:
             exif_cache[path] = cache_entry_from_raw(raw.get(path))
         return exif_cache
+
+    def _read_raw_metadata(self, paths: List[str]) -> Dict[str, Dict[str, Any]]:
+        """Batch-read the raw metadata of *paths*, reporting progress.
+
+        Reports "Reading metadata: done of total files" with an estimate of
+        the time left after every ExifTool chunk.
+
+        Raises:
+            PlanningCancelled: if ``is_cancelled`` returns True (checked
+            between chunks, so a cancel takes effect within one chunk).
+        """
+        started = time.monotonic()
+        first_done: List[int] = []
+
+        def report(done: int, total: int) -> None:
+            if not first_done:
+                first_done.append(done)
+            text = f"Reading metadata: {done} of {total} files"
+            elapsed = time.monotonic() - started
+            read = done - first_done[0]
+            if 0 < read and done < total and elapsed >= 2:
+                text += f"\nAbout {_format_duration(elapsed / read * (total - done))} left"
+            self._progress(text)
+            self._progress_value(done, total)
+
+        raw = self.exif_service.batch_get_raw_metadata(
+            paths, chunk_size=50, progress=report, is_cancelled=self._is_cancelled,
+        )
+        if self._is_cancelled():
+            raise PlanningCancelled()
+        return raw
 
     @staticmethod
     def capture_timestamp(path: str, raw_meta: Optional[Dict[str, Any]]) -> float:
@@ -280,7 +325,7 @@ class RenamePlanner:
 
         raw_batch: Dict[str, Dict[str, Any]] = {}
         if self.exif_service and self.exif_method and all_files:
-            raw_batch = self.exif_service.batch_get_raw_metadata(all_files, chunk_size=50)
+            raw_batch = self._read_raw_metadata(all_files)
             # Save raw metadata for reuse by pre_extract_exif_cache
             self._continuous_raw_cache = raw_batch
 
@@ -688,7 +733,7 @@ class RenamePlanner:
             if self._is_cancelled():
                 raise PlanningCancelled()
             if idx % 50 == 0:
-                self._progress(f"Planning group {idx + 1}/{total}")
+                self._progress(f"Computing new names: {idx + 1} of {total} file groups")
                 self._progress_value(idx, total)
             group_names, group_errors = self.group_names(group, date_counter, exif_cache)
             names.extend(group_names)

@@ -67,7 +67,7 @@ def _raw_meta_service(meta_by_name):
     """Mock ExifService whose batch read returns meta_by_name[basename]."""
     service = MagicMock()
     service.batch_get_raw_metadata = MagicMock(
-        side_effect=lambda paths, chunk_size=50: {
+        side_effect=lambda paths, chunk_size=50, **_kw: {
             p: meta_by_name.get(os.path.basename(p), {}) for p in paths
         }
     )

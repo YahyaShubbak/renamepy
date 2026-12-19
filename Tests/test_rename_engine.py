@@ -519,7 +519,7 @@ class TestGroupCaptureDate:
             str(single): {"EXIF:DateTimeOriginal": "2024:05:01 10:00:00"},
         }
         service = MagicMock()
-        service.batch_get_raw_metadata.side_effect = lambda paths, chunk_size=50: {p: meta[p] for p in paths}
+        service.batch_get_raw_metadata.side_effect = lambda paths, chunk_size=50, **_kw: {p: meta[p] for p in paths}
         service.get_selective_cached_exif_data.return_value = (None, None, None)
         return [str(mov), str(heic), str(single)], service
 
@@ -548,3 +548,47 @@ class TestGroupCaptureDate:
 
         requested = [p for call in service.batch_get_raw_metadata.call_args_list for p in call.args[0]]
         assert sorted(requested) == sorted(files)
+
+
+class TestMetadataProgress:
+    """The planner reports how far reading the metadata is, and can be cancelled."""
+
+    @staticmethod
+    def _planner(tmp_path, service, **kwargs):
+        from modules.rename_engine import RenamePlanner
+        files = _create_pairs(tmp_path, 3)
+        return RenamePlanner(files, exif_method="exiftool", exif_service=service, **kwargs), files
+
+    @staticmethod
+    def _service():
+        def batch(paths, chunk_size=50, progress=None, is_cancelled=None):
+            if progress:
+                progress(0, len(paths))
+                progress(len(paths), len(paths))
+            return {p: {} for p in paths}
+        service = MagicMock()
+        service.batch_get_raw_metadata.side_effect = batch
+        service.get_selective_cached_exif_data.return_value = (None, None, None)
+        return service
+
+    def test_reports_files_read(self, tmp_path):
+        messages, values = [], []
+        planner, files = self._planner(tmp_path, self._service(),
+                                       progress=messages.append,
+                                       progress_value=lambda d, t: values.append((d, t)))
+        planner.build_plan()
+        assert f"Reading metadata: {len(files)} of {len(files)} files" in messages
+        assert (len(files), len(files)) in values
+
+    def test_cancel_while_reading_stops_planning(self, tmp_path):
+        from modules.rename_engine import PlanningCancelled
+        planner, _files = self._planner(tmp_path, self._service(), is_cancelled=lambda: True)
+        with pytest.raises(PlanningCancelled):
+            planner.build_plan()
+
+    @pytest.mark.parametrize("seconds, text", [
+        (0, "5 s"), (12, "15 s"), (59, "60 s"), (61, "2 min"), (3540, "59 min"), (3600, "1 h"), (3720, "1 h 2 min"),
+    ])
+    def test_format_duration(self, seconds, text):
+        from modules.rename_engine import _format_duration
+        assert _format_duration(seconds) == text

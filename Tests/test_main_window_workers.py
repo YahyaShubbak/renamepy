@@ -90,7 +90,7 @@ def test_planner_releases_continuous_raw_cache(tmp_path):
         path.write_bytes(b"x")
         files.append(str(path))
     service = MagicMock()
-    service.batch_get_raw_metadata.side_effect = lambda paths, chunk_size=50: {
+    service.batch_get_raw_metadata.side_effect = lambda paths, chunk_size=50, **_kw: {
         p: {"EXIF:DateTimeOriginal": "2024:05:01 10:00:00", "EXIF:Model": "X" * 1000} for p in paths
     }
     worker = RenameWorkerThread(

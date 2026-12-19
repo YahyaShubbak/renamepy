@@ -316,7 +316,8 @@ class ExifService:
     # ------------------------------------------------------------------
 
     def batch_get_raw_metadata(
-        self, file_paths: list[str], chunk_size: int = 50
+        self, file_paths: list[str], chunk_size: int = 50, *,
+        progress=None, is_cancelled=None,
     ) -> dict[str, dict]:
         """Batch-extract raw EXIF metadata for many files at once.
 
@@ -327,10 +328,15 @@ class ExifService:
         Args:
             file_paths: List of file paths to extract metadata from.
             chunk_size: Files per ExifTool batch call (default 50).
+            progress: Optional ``progress(done, total)``, called before the
+                first chunk and after every chunk (``total`` = all files).
+            is_cancelled: Optional callable; when it returns True no further
+                chunk is read and the files read so far are returned.
 
         Returns:
             Dict mapping each input file path to its raw metadata dict.
-            Files that fail return an empty dict.
+            Files that fail return an empty dict; after a cancel, files
+            that were not read yet are missing.
         """
         results: dict[str, dict] = {}
         if not file_paths:
@@ -347,9 +353,15 @@ class ExifService:
 
         exiftool_path = self._exiftool_path
         temp_helper = None  # own process for threads that may not use the shared one
+        total = len(file_paths)
+        done = total - len(path_pairs)  # missing files need no read
+        if progress is not None:
+            progress(done, total)
 
         try:
             for i in range(0, len(path_pairs), chunk_size):
+                if is_cancelled is not None and is_cancelled():
+                    break
                 chunk = path_pairs[i : i + chunk_size]
                 chunk_norms = [norm for norm, _orig in chunk]
 
@@ -371,6 +383,9 @@ class ExifService:
                     for norm, orig in chunk:
                         if orig not in results:
                             results[orig] = self._read_single(norm, exiftool_path, temp_helper)
+                done += len(chunk)
+                if progress is not None:
+                    progress(done, total)
         finally:
             if temp_helper is not None:
                 try:

@@ -180,6 +180,48 @@ class TestBatchGetRawMetadata:
         assert fake_instance.get_metadata.call_count == 3
         assert len(result) == 5
 
+    def test_batch_reports_progress_per_chunk(self, tmp_path):
+        files = []
+        for i in range(5):
+            p = tmp_path / f"img_{i}.jpg"
+            p.touch()
+            files.append(str(p))
+        missing = str(tmp_path / "missing.jpg")
+
+        svc = self._make_service()
+        fake_instance = MagicMock()
+        fake_instance.get_metadata.side_effect = lambda paths: [{"EXIF:ISO": "100"} for _ in paths]
+        svc._exiftool_instance = fake_instance
+
+        calls = []
+        with patch.object(svc, "_ensure_exiftool_running"):
+            svc.batch_get_raw_metadata(
+                files + [missing], chunk_size=2, progress=lambda d, t: calls.append((d, t)),
+            )
+
+        # The missing file counts as done from the start
+        assert calls == [(1, 6), (3, 6), (5, 6), (6, 6)]
+
+    def test_batch_stops_when_cancelled(self, tmp_path):
+        files = []
+        for i in range(6):
+            p = tmp_path / f"img_{i}.jpg"
+            p.touch()
+            files.append(str(p))
+
+        svc = self._make_service()
+        fake_instance = MagicMock()
+        fake_instance.get_metadata.side_effect = lambda paths: [{"EXIF:ISO": "100"} for _ in paths]
+        svc._exiftool_instance = fake_instance
+
+        with patch.object(svc, "_ensure_exiftool_running"):
+            result = svc.batch_get_raw_metadata(
+                files, chunk_size=2, is_cancelled=lambda: fake_instance.get_metadata.call_count >= 1,
+            )
+
+        assert fake_instance.get_metadata.call_count == 1
+        assert set(result) == set(files[:2])
+
     def test_batch_nonexistent_files_return_empty(self, tmp_path):
         svc = self._make_service()
         result = svc.batch_get_raw_metadata([str(tmp_path / "nope.jpg")])

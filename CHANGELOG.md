@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI**: the workflow file was invalid YAML; it now runs the test suite on Linux (Python 3.10–3.13), Windows and macOS with a real ExifTool, plus ShellCheck and PowerShell parsing.
 
 ### Changed
+- **Progress while reading metadata**: before the review, the progress dialog shows "Reading metadata: 450 of 2906 files" with a progress bar and the estimated time left, instead of an indeterminate bar for the whole read. Cancel now takes effect within one ExifTool batch (50 files) instead of after all files were read.
 - The **continuous counter** option is always visible (below the date options) instead of hidden under "Advanced options".
 - **Review before renaming**: renaming now works in two stages - the complete plan (every old → new name, sidecars, name conflicts, problems) is shown in a table, and only after confirmation are files renamed, with a progress dialog that can be cancelled between files. This replaces the time-estimate dialog.
 - **Preview = result**: the planning logic moved into `RenamePlanner` (no Qt dependency); the interactive preview uses the same code, so sanitizing, fallbacks (`Unknown-Camera`) and per-file shooting settings always match. Preview components are identified by id, so identical texts (e.g. prefix = additional) no longer break reordering.
