@@ -143,12 +143,85 @@ class TestPreviewWidget:
         assert received[-1] == ["Additional", "Date", "Number", "Prefix"]
 
     def test_separators_between_components(self, qapp):
-        from modules.ui_components import InteractivePreviewWidget, ITEM_TYPE_ROLE
+        from modules.ui_components import InteractivePreviewWidget
         widget = InteractivePreviewWidget()
         widget.set_separator("_")
-        widget.set_components([("Date", "2024"), ("Number", "001")])
-        types = [widget.item(i).data(ITEM_TYPE_ROLE) for i in range(widget.count())]
-        assert types == ["component", "separator", "component"]
+        widget.set_components([("Date", "2024"), ("Prefix", "Trip"), ("Number", "001")])
+        assert [t.component_id for t in widget._tiles] == ["Date", "Prefix", "Number"]
+        assert [lbl.text() for lbl in widget._sep_labels] == ["_", "_"]
+
+        widget.set_separator("None")
+        assert widget._sep_labels == []
+
+    def test_drag_drop_swap_and_insert_shift(self, qapp):
+        from PyQt6.QtCore import QByteArray, QMimeData, QPointF, Qt
+        from PyQt6.QtGui import QDropEvent
+        from modules.ui_components import InteractivePreviewWidget, _COMPONENT_TILE_MIME
+
+        widget = InteractivePreviewWidget()
+        widget.resize(700, 50)
+        widget.set_separator("-")
+        widget.set_components([
+            ("Date", "2025-07-25"),
+            ("Additional", "Hallo"),
+            ("Number", "001"),
+            ("Lens", "Lens"),
+            ("Prefix", "Test"),
+        ])
+        widget.show()
+        qapp.processEvents()
+
+        received = []
+        widget.order_changed.connect(received.append)
+
+        # 1) Drop tile 4 ("Lens") ONTO tile 2 ("Hallo") -> swap places
+        mime_lens = QMimeData()
+        mime_lens.setData(_COMPONENT_TILE_MIME, QByteArray(b"Lens"))
+        ev_swap = QDropEvent(
+            QPointF(widget._tiles[1].geometry().center()),
+            Qt.DropAction.MoveAction,
+            mime_lens,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        widget.dropEvent(ev_swap)
+        assert ev_swap.isAccepted() is True
+        assert received[-1] == ["Date", "Lens", "Number", "Additional", "Prefix"]
+
+        # 2) Reset, then drop tile 4 ("Lens") BEFORE tile 2 ("Hallo") -> insert & shift
+        widget.set_components([
+            ("Date", "2025-07-25"),
+            ("Additional", "Hallo"),
+            ("Number", "001"),
+            ("Lens", "Lens"),
+            ("Prefix", "Test"),
+        ])
+        qapp.processEvents()
+        gap_x = (widget._tiles[0].geometry().right() + widget._tiles[1].geometry().left()) / 2.0
+        gap_y = widget._tiles[1].geometry().center().y()
+        ev_insert = QDropEvent(
+            QPointF(gap_x, gap_y),
+            Qt.DropAction.MoveAction,
+            mime_lens,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        widget.dropEvent(ev_insert)
+        assert ev_insert.isAccepted() is True
+        assert received[-1] == ["Date", "Lens", "Additional", "Number", "Prefix"]
+
+        # 3) Rebuilding never spawns detached top-level windows & no-op setters don't rebuild
+        before_top = set(qapp.topLevelWidgets())
+        old_tiles = list(widget._tiles)
+        old_seps = list(widget._sep_labels)
+        widget.set_separator("-")  # unchanged -> no-op
+        widget.set_components(list(widget.components))  # unchanged -> no-op
+        assert widget._tiles == old_tiles
+
+        widget.move_component("Date", "Prefix")
+        assert set(qapp.topLevelWidgets()) <= before_top
+        assert all((not t.isWindow()) and (not t.isVisible()) for t in old_tiles + old_seps)
+        widget.close()
 
 
 class TestMetadataFormatting:

@@ -373,6 +373,12 @@ class MainWindowUI:
         window.interactive_preview.order_changed.connect(window.on_preview_order_changed)
         window.bottom_layout.addWidget(window.interactive_preview)
 
+        window.preview_hint_label = QLabel(
+            "Drag tiles: drop onto a tile to swap · drop between tiles to insert"
+        )
+        window.preview_hint_label.setStyleSheet("color: #64748b; font-size: 11px; background: transparent;")
+        window.bottom_layout.addWidget(window.preview_hint_label)
+
     def _setup_checkboxes(self, window):
         # Camera
         camera_checkbox_layout = QHBoxLayout()

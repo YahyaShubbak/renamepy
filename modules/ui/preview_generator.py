@@ -185,7 +185,8 @@ Interactive Preview shows how your filenames will look,
 using the first loaded file as the example.
 
 You can:
-• Drag and drop components to reorder them
+• Drag a tile onto another tile to swap their positions
+• Drag a tile before, between, or after tiles to insert and shift the rest
 • See real-time preview of your filename format
 • Components are separated by your chosen separator
 

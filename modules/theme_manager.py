@@ -235,54 +235,6 @@ QScrollBar::handle:vertical {{
 QScrollBar::handle:vertical:hover {{
     background-color: {scrollbar_hv};
 }}
-InteractivePreviewWidget {{
-    background-color: {preview_bg};
-    border: 2px solid {preview_bdr};
-    color: {fg};
-}}
-InteractivePreviewWidget::item {{
-    background-color: {item_bg};
-    border: 1px solid {item_border};
-    color: {fg};
-}}
-InteractivePreviewWidget::item:selected {{
-    background-color: {accent};
-    border: 2px solid {accent_light};
-}}
-InteractivePreviewWidget::item:hover {{
-    background-color: {item_hover};
-    border: 1px solid {accent};
-}}
-"""
-
-_PREVIEW_STYLE = """\
-QListWidget {{
-    border: 2px solid {preview_bdr};
-    border-radius: 6px;
-    background-color: {preview_bg};
-    padding: 8px;
-    font-size: 11px;
-    color: {fg};
-}}
-QListWidget::item {{
-    background-color: {item_bg};
-    border: 1px solid {item_border};
-    border-radius: 2px;
-    padding: 1px 3px;
-    margin: 0px;
-    font-weight: bold;
-    text-align: center;
-    font-size: 8px;
-    color: {fg};
-}}
-QListWidget::item:selected {{
-    background-color: {accent};
-    border: 2px solid {accent_light};
-}}
-QListWidget::item:hover {{
-    background-color: {item_hover};
-    border: 1px solid {accent};
-}}
 """
 
 _STATS_STYLE = """\
@@ -429,8 +381,12 @@ class ThemeManager:
     def _apply_widget_styles(self, main_window, palette: dict[str, str]) -> None:
         """Apply styles to specific widgets using the given colour palette."""
         if hasattr(main_window, "interactive_preview"):
-            main_window.interactive_preview.setStyleSheet(
-                _PREVIEW_STYLE.format_map(palette)
+            preview = main_window.interactive_preview
+            if hasattr(preview, "apply_theme_palette"):
+                preview.apply_theme_palette(palette, is_dark=(palette is _DARK))
+        if hasattr(main_window, "preview_hint_label"):
+            main_window.preview_hint_label.setStyleSheet(
+                f"color: {palette['muted']}; font-size: 11px; background: transparent;"
             )
 
         if hasattr(main_window, "file_stats_label"):
