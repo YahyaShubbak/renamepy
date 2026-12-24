@@ -108,6 +108,9 @@ def _set_aside_corrupt_journal(path: str, reason: str) -> None:
 
     The next write would otherwise replace it and destroy whatever could
     still be recovered from it by hand.
+
+    Raises:
+        OSError: If it cannot be moved (it must then not be overwritten).
     """
     corrupt_path = f"{path}.corrupt-{int(time.time())}"
     try:
@@ -115,28 +118,39 @@ def _set_aside_corrupt_journal(path: str, reason: str) -> None:
         log.error(f"Undo journal is corrupt ({reason}) - kept as {corrupt_path!r}, starting fresh")
     except OSError as e:
         log.error(f"Undo journal is corrupt ({reason}) and could not be set aside: {e}")
+        raise
 
 
 def _read_journal_unlocked() -> Dict[str, Any]:
-    """Read the journal file. Caller must hold ``_journal_lock``."""
+    """Read the journal file. Caller must hold ``_journal_lock``.
+
+    Raises:
+        OSError: If the journal exists but cannot be read (locked, no
+            permission). It still holds undo data, so callers must not
+            write a new journal over it.
+    """
     path = _journal_path()
-    if not os.path.exists(path):
-        return {}
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
     except ValueError as e:  # includes JSONDecodeError and UnicodeDecodeError
         _set_aside_corrupt_journal(path, str(e))
-        return {}
-    except OSError as e:
-        # An unreadable journal must never crash the app or block a rename
-        # operation - treat it as "nothing to recover" and move on.
-        log.warning(f"Could not read undo journal ({e}) - starting fresh")
         return {}
     if not isinstance(data, dict):
         _set_aside_corrupt_journal(path, f"unexpected format {type(data).__name__}")
         return {}
     return data
+
+
+def _read_for_update_unlocked() -> Dict[str, Any] | None:
+    """The journal, or None if it must not be written now (see above)."""
+    try:
+        return _read_journal_unlocked()
+    except OSError as e:
+        log.error(f"Could not read undo journal, leaving it unchanged: {e}")
+        return None
 
 
 def _write_journal_unlocked(data: Dict[str, Any]) -> bool:
@@ -175,9 +189,10 @@ def load_journal() -> Dict[str, Dict[str, Any]]:
 
     Returns a dict like ``{"timestamp_backup": {...}, "exif_backup": {...}}``.
     Missing keys are simply absent - callers should use ``.get(key, {})``.
+    An unreadable journal gives ``{}``: it must not keep the app from starting.
     """
     with _journal_lock:
-        return _read_journal_unlocked()
+        return _read_for_update_unlocked() or {}
 
 
 def save_backup(key: str, data: Dict[str, Any]) -> bool:
@@ -192,7 +207,9 @@ def save_backup(key: str, data: Dict[str, Any]) -> bool:
         True if the journal was written.
     """
     with _journal_lock:
-        journal = _read_journal_unlocked()
+        journal = _read_for_update_unlocked()
+        if journal is None:
+            return False
         if data:
             journal[key] = data
         else:
@@ -208,7 +225,9 @@ def clear_backup(key: str) -> bool:
         True if the journal was written or nothing had to be removed.
     """
     with _journal_lock:
-        journal = _read_journal_unlocked()
+        journal = _read_for_update_unlocked()
+        if journal is None:
+            return False
         if key not in journal:
             return True
         journal.pop(key, None)
@@ -228,7 +247,9 @@ def update_entries(changes: Dict[str, Dict[str, Any]]) -> bool:
         True if the journal was written.
     """
     with _journal_lock:
-        journal = _read_journal_unlocked()
+        journal = _read_for_update_unlocked()
+        if journal is None:
+            return False
         for key, change in changes.items():
             entries = dict(journal.get(key) or {})
             for entry_key in change.get("remove", ()):
@@ -247,11 +268,18 @@ def rekey_entries(entries: Dict[str, Any], path_mapping: Dict[str, str]) -> Dict
 
     Backups are keyed by file path, so after a rename (or an undo of one)
     they must follow the file, otherwise a later restore looks for a path
-    that no longer exists.
+    that no longer exists. A file only ever moves to a free name, so an entry
+    already stored under a new path belongs to a file that is gone and is
+    dropped (unless that file is itself part of the mapping).
     """
+    moved = {old: new for old, new in path_mapping.items() if old != new}
+    taken = set(moved.values())
     result = {}
     for path, value in entries.items():
-        result[path_mapping.get(path, path)] = value
+        if path in moved:
+            result[moved[path]] = value
+        elif path not in taken:
+            result[path] = value
     return result
 
 
@@ -265,12 +293,18 @@ def rekey_journal(path_mapping: Dict[str, str], keys=("timestamp_backup", "exif_
     if not moved:
         return True
     with _journal_lock:
-        journal = _read_journal_unlocked()
+        journal = _read_for_update_unlocked()
+        if journal is None:
+            return False
         changed = False
         for key in keys:
             entries = journal.get(key)
-            if entries and any(old in entries for old in moved):
-                journal[key] = rekey_entries(entries, moved)
+            if entries and any(old in entries or new in entries for old, new in moved.items()):
+                entries = rekey_entries(entries, moved)
+                if entries:
+                    journal[key] = entries
+                else:
+                    journal.pop(key)
                 changed = True
         if not changed:
             return True
@@ -315,13 +349,32 @@ class PersistedBackupDict(dict):
         # write of a new batch would replace the journal key wholesale and
         # lose the backup of an earlier, not yet undone operation - i.e.
         # the only copy of the file's *original* values.
-        if load_existing:
-            existing = load_journal().get(journal_key)
-            if isinstance(existing, dict):
-                super().update(existing)
+        self._loaded = not load_existing
+        self._ensure_loaded()
         super().update(*args, **kwargs)
         if args or kwargs:
-            save_backup(self._journal_key, dict(self))
+            self._save()
+
+    def _ensure_loaded(self) -> bool:
+        """Take over the entries on disk; False while they cannot be read.
+
+        Saving replaces the whole journal key, so nothing may be saved
+        before the existing entries are known.
+        """
+        if not self._loaded:
+            try:
+                with _journal_lock:
+                    existing = _read_journal_unlocked().get(self._journal_key)
+            except OSError as e:
+                log.error(f"Could not read undo journal: {e}")
+                return False
+            if isinstance(existing, dict):
+                super().update(existing)
+            self._loaded = True
+        return True
+
+    def _save(self) -> bool:
+        return self._ensure_loaded() and save_backup(self._journal_key, dict(self))
 
     def record_original(self, key, value) -> bool:
         """Store ``value`` only if ``key`` has no backup yet (first write wins).
@@ -349,10 +402,12 @@ class PersistedBackupDict(dict):
             kept). Empty if the journal could not be written: the caller
             must then not modify those files.
         """
+        if not self._ensure_loaded():
+            return set()
         new = {key: value for key, value in values.items() if key not in self}
         if new:
             super().update(new)
-            if not save_backup(self._journal_key, dict(self)):
+            if not self._save():
                 for key in new:
                     super().pop(key)
                 return set()
@@ -366,19 +421,19 @@ class PersistedBackupDict(dict):
                 super().pop(key)
                 removed = True
         if removed:
-            save_backup(self._journal_key, dict(self))
+            self._save()
 
     def __setitem__(self, key, value) -> None:
         super().__setitem__(key, value)
-        save_backup(self._journal_key, dict(self))
+        self._save()
 
     def __delitem__(self, key) -> None:
         super().__delitem__(key)
-        save_backup(self._journal_key, dict(self))
+        self._save()
 
     def update(self, *args, **kwargs) -> None:  # type: ignore[override]
         super().update(*args, **kwargs)
-        save_backup(self._journal_key, dict(self))
+        self._save()
 
     def clear(self) -> None:
         super().clear()
@@ -386,5 +441,5 @@ class PersistedBackupDict(dict):
 
     def pop(self, *args):
         result = super().pop(*args)
-        save_backup(self._journal_key, dict(self))
+        self._save()
         return result

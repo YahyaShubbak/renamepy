@@ -33,6 +33,10 @@ BACKUP_DATE_FIELDS = (
     'QuickTime:MediaCreateDate',
     'QuickTime:MediaModifyDate',
     'QuickTime:CreationDate',  # Apple "Keys": local time + zone, names iPhone videos
+    # -AllDates also shifts these where they exist (e.g. edited in Lightroom)
+    'XMP:DateTimeOriginal',
+    'XMP:CreateDate',
+    'XMP:ModifyDate',
 )
 
 # "-AllDates" covers DateTimeOriginal, CreateDate and ModifyDate only. A video
@@ -76,6 +80,7 @@ class TimeShiftWorker(QThread):
         """
         from ..exif_processor import get_exiftool_metadata_batch
         from ..backup_journal import PersistedBackupDict
+        from ..photo_identity import IDENTITY_KEY, is_other_photo, photo_identity
         from ..exif_service_new import (
             run_exiftool_on_files, exiftool_write_timeout,
             existing_exiftool_tmp_files, remove_exiftool_tmp_files,
@@ -115,6 +120,12 @@ class TimeShiftWorker(QThread):
 
             before = get_exiftool_metadata_batch(chunk, self.exiftool_path)
 
+            # A backup of another photo that had this name before must neither
+            # stand in for this photo's own backup nor be restored into it.
+            exif_backup.remove_many([
+                f for f in chunk if f in exif_backup and is_other_photo(exif_backup[f], before.get(f))
+            ])
+
             # Back up original dates. Without a backup the change could not
             # be undone, so such files are skipped instead.
             new_backups = {}
@@ -129,6 +140,9 @@ class TimeShiftWorker(QThread):
                     if not fields:
                         errors.append((file_path, "No date tags found - skipped"))
                         continue
+                    identity = photo_identity(meta)
+                    if identity:
+                        fields[IDENTITY_KEY] = identity
                     new_backups[file_path] = fields
                 eligible.append(file_path)
             created = exif_backup.record_originals(new_backups)

@@ -19,6 +19,7 @@ log = get_logger()
 # here only its availability matters (no import cycle: exif_service_new
 # imports this module only inside functions).
 from .exif_service_new import EXIFTOOL_AVAILABLE
+from .photo_identity import IDENTITY_KEY, is_other_photo, photo_identity
 
 # ---------------------------------------------------------------------------
 # Module-level ExifService reference for backward-compatible delegate functions.
@@ -507,7 +508,9 @@ def batch_sync_exif_dates(file_paths, exiftool_path=None, progress_callback=None
     prefetched = set()
     # Same rule as sync_exif_date_to_file_date: a custom date needs a value
     use_custom = bool(options and options.get('use_custom') and options.get('custom_dt'))
-    can_prefetch = EXIFTOOL_AVAILABLE and not use_custom and file_paths
+    # Also read with a custom date: the backups need the photos' identity
+    raw_batch = {}
+    can_prefetch = EXIFTOOL_AVAILABLE and file_paths
     if can_prefetch:
         try:
             if _default_exif_service:
@@ -524,12 +527,12 @@ def batch_sync_exif_dates(file_paths, exiftool_path=None, progress_callback=None
                             source = meta.get('SourceFile')
                             if source:
                                 raw_batch[by_norm.get(os.path.normpath(source), source)] = usable_metadata(meta)
-            for fpath, meta in raw_batch.items():
+            for fpath, meta in ({} if use_custom else raw_batch).items():
                 dt_value = ExifService.parse_datetime_from_raw(meta)
                 if dt_value is not None:
                     prefetch_map[fpath] = dt_value
             prefetched = set(raw_batch)
-            if progress_callback:
+            if progress_callback and not use_custom:
                 progress_callback(f"Prefetched EXIF datetimes for {len(prefetch_map)} files")
         except Exception as e:
             if progress_callback:
@@ -556,11 +559,18 @@ def batch_sync_exif_dates(file_paths, exiftool_path=None, progress_callback=None
             break
         chunk = file_paths[start:start + SYNC_CHUNK]
         originals = {}
+        # Backups of other photos that had these names before
+        backup_data.remove_many([
+            f for f in chunk if f in backup_data and is_other_photo(backup_data[f], raw_batch.get(f))
+        ])
         for file_path in chunk:
             if file_path in backup_data or not os.path.exists(file_path):
                 continue
             try:
                 originals[file_path] = _capture_original_times(file_path)
+                identity = photo_identity(raw_batch.get(file_path))
+                if identity:
+                    originals[file_path][IDENTITY_KEY] = identity
             except OSError as e:
                 log.debug(f"Could not read timestamps of {file_path}: {e}")
         backup_data.record_originals(originals)
@@ -638,6 +648,9 @@ RESTORABLE_DATE_TAGS = frozenset({
     'QuickTime:MediaCreateDate',
     'QuickTime:MediaModifyDate',
     'QuickTime:CreationDate',
+    'XMP:DateTimeOriginal',
+    'XMP:CreateDate',
+    'XMP:ModifyDate',
 })
 
 # Values end up as ExifTool arguments, one per line in an argument file
@@ -658,6 +671,8 @@ def _restorable_fields(original_exif) -> dict[str, str]:
     """
     fields = {}
     for field, value in original_exif.items():
+        if field == IDENTITY_KEY:
+            continue
         if field not in RESTORABLE_DATE_TAGS:
             log.warning(f"Skipping unexpected EXIF restore field: {field!r}")
             continue

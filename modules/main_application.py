@@ -36,6 +36,7 @@ from .ui import FileListManager, PreviewGenerator, MainWindowUI, MetadataDialogM
 from .state_model import RenamerState
 from .settings_manager import SettingsManager
 from .backup_journal import load_journal as _load_undo_journal
+from .photo_identity import merge_backups
 
 
 class FileRenamerApp(QMainWindow):
@@ -978,8 +979,7 @@ class FileRenamerApp(QMainWindow):
                 # Merge with existing backup (in case of multiple shifts).
                 # The first backup of a file holds its original dates, so
                 # it must never be replaced by a later, already-shifted one.
-                for path, fields in exif_backup.items():
-                    self.exif_backup.setdefault(path, fields)
+                merge_backups(self.exif_backup, exif_backup)
                 self.log(f"📦 Backed up EXIF data for {len(exif_backup)} files")
                 self.update_restore_button_state()
             
@@ -1108,8 +1108,7 @@ class FileRenamerApp(QMainWindow):
         # backup already contains the pending journal entries; earlier
         # in-memory entries (the file's original times) always win.
         if timestamp_backup:
-            for path, times in timestamp_backup.items():
-                self.timestamp_backup.setdefault(path, times)
+            merge_backups(self.timestamp_backup, timestamp_backup)
 
         # Backups are keyed by path, so they must follow renamed files
         # (the worker already did the same for the on-disk journal).

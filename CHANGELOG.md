@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - EXIF restore only writes allow-listed date tags from the on-disk journal.
 
 ### Fixed
+- **Undo could write one photo's dates into another photo** that had taken over its name (moved or deleted files, restarted camera numbering). Backups now carry identifying tags of their photo; a contradicting file is left alone, and renaming to a free name drops a leftover backup stored under it.
+- **Undoing a time shift left XMP dates shifted** (e.g. files edited in Lightroom): they are now backed up and restored. Files whose only dates are XMP can be shifted too.
+- **An unreadable undo journal was replaced by an empty one**: while it cannot be read, nothing is written to it and operations that need a backup are refused.
 - **Linux: shared ExifTool process could die and hang the app.** PyExifTool starts ExifTool with `PR_SET_PDEATHSIG`, which kills it when the *thread* that started it ends. A worker (rename, time shift) that restarted the shared process - e.g. after a chunk containing one unreadable file - left a process that died with the worker; a read in progress then looped forever. Only the main thread starts the shared process now, workers use it or a temporary process, a dead process is replaced, and an unreadable file no longer restarts it. Found with real camera images.
 - **Restoring names from file metadata left sidecars behind** (they carry no original name of their own); sidecars matching a photo's current name now follow it on every undo.
 - **Crash on any rename error**: errors are `(path, message)` tuples; the result dialog called `str.startswith` on them, and PyQt6 aborted the app (losing the in-memory undo data). A global exception hook now reports unexpected errors instead of aborting.

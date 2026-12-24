@@ -36,6 +36,7 @@ from ..file_utilities import (
     is_safe_restore_name, safe_rename, find_sidecars, sidecar_target, rename_order, path_key,
 )
 from ..logger_util import get_logger
+from ..photo_identity import IDENTITY_KEY, is_other_photo
 
 if TYPE_CHECKING:
     from ..main_application import FileRenamerApp
@@ -49,6 +50,24 @@ Progress = Callable[[str], None]
 # Work that may run on any thread (no access to the application window)
 # ----------------------------------------------------------------------
 
+def _replaced_files(timestamp_backup: dict, exif_backup: dict, exiftool_path, progress: Progress) -> set[str]:
+    """Paths that now hold another photo than the one that was backed up."""
+    from ..exif_processor import get_exiftool_metadata_batch
+
+    paths = [
+        path for path in {**timestamp_backup, **exif_backup}
+        if any(IDENTITY_KEY in (backup.get(path) or {}) for backup in (timestamp_backup, exif_backup))
+    ]
+    if not paths or not exiftool_path:
+        return set()
+    progress("Checking files...")
+    metadata = get_exiftool_metadata_batch(paths, exiftool_path)
+    return {
+        path for path in paths
+        if any(is_other_photo(backup.get(path), metadata.get(path)) for backup in (timestamp_backup, exif_backup))
+    }
+
+
 def _do_restore_timestamps(
     timestamp_backup: dict, exif_backup: dict, exiftool_path, progress: Progress,
 ) -> tuple[set[str], set[str], list[str]]:
@@ -57,6 +76,7 @@ def _do_restore_timestamps(
     EXIF dates come first: writing metadata rewrites the file, so file
     timestamps are restored last and end up correct even where ExifTool
     cannot preserve a time. Restored entries are removed from the journal.
+    Files that were replaced by another photo are left alone.
 
     Returns:
         (restored timestamp paths, restored EXIF paths, error messages)
@@ -64,6 +84,15 @@ def _do_restore_timestamps(
     errors: list[str] = []
     restored_exif: set[str] = set()
     restored_ts: set[str] = set()
+
+    replaced = _replaced_files(timestamp_backup, exif_backup, exiftool_path, progress)
+    if replaced:
+        errors.extend(
+            f"{os.path.basename(path)}: now a different photo than the one backed up - dates not restored"
+            for path in sorted(replaced)
+        )
+        timestamp_backup = {k: v for k, v in timestamp_backup.items() if k not in replaced}
+        exif_backup = {k: v for k, v in exif_backup.items() if k not in replaced}
 
     if exif_backup:
         progress("🔄 Restoring original EXIF timestamps...")

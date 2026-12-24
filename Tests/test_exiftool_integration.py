@@ -363,12 +363,13 @@ class TestVideoTimeShift:
         assert (service.parse_datetime_from_raw(after) - service.parse_datetime_from_raw(before)) == shift
         for field in ("QuickTime:CreateDate", "QuickTime:TrackCreateDate", "QuickTime:MediaModifyDate"):
             assert after[field] == "2024:05:01 09:30:00"
-        assert set(backup[path]) == {f for f in BACKUP_DATE_FIELDS if f in before}
+        assert set(backup[path]) - {"_photo"} == {f for f in BACKUP_DATE_FIELDS if f in before}
 
         successes, restore_errors = exif_processor.batch_restore_exif_timestamps(backup, EXIFTOOL)
         assert restore_errors == [] and [p for p, _ in successes] == [path]
         restored = service.extract_raw_exif(path)
-        assert {f: restored[f] for f in backup[path]} == backup[path]
+        for field, value in backup[path].items():
+            assert field == "_photo" or restored[field] == value
 
 
 class TestRenameWithMetadata:
