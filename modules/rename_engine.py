@@ -261,13 +261,16 @@ class RenamePlanner:
     def capture_timestamp(path: str, raw_meta: Optional[Dict[str, Any]]) -> float:
         """Capture time as a POSIX timestamp (EXIF/QuickTime, else mtime).
 
+        Includes fractions of a second, which order the shots of a burst even
+        where the camera's file number restarts (DSC09999, DSC00001).
+
         A float rather than a datetime: naive (EXIF) and zone-aware
         (QuickTime) datetimes cannot be compared with each other.
         """
         dt = ExifService.parse_datetime_from_raw(raw_meta) if raw_meta else None
         if dt is not None:
             try:
-                return dt.timestamp()
+                return dt.timestamp() + ExifService.parse_subseconds_from_raw(raw_meta)
             except (OverflowError, OSError, ValueError):
                 pass
         return _mtime_or_zero(path)
@@ -1012,13 +1015,18 @@ class RenameWorkerThread(QThread):
         if self.save_original_to_exif and self.exiftool_path and main_moves:
             exif_write_pairs = [(e.target, self._original_name_of(e.source)) for e in main_moves]
             self.progress_update.emit(f"Writing original filenames to metadata for {len(exif_write_pairs)} files...")
-            successes_exif, errors_exif = batch_write_original_filenames(
-                exif_write_pairs,
-                self.exiftool_path,
-                progress_callback=lambda cur, tot, msg: self.progress_update.emit(
-                    f"Metadata write: {cur}/{tot}"
-                ),
-            )
+            try:
+                successes_exif, errors_exif = batch_write_original_filenames(
+                    exif_write_pairs,
+                    self.exiftool_path,
+                    progress_callback=lambda cur, tot, msg: self.progress_update.emit(
+                        f"Metadata write: {cur}/{tot}"
+                    ),
+                )
+            except Exception as e:
+                # The renames are done: their result must reach the window
+                log.exception("Writing original filenames failed")
+                successes_exif, errors_exif = [], [(path, str(e)) for path, _name in exif_write_pairs]
             for fp, msg in errors_exif:
                 errors.append((fp, f"Renamed, but original name not saved to metadata: {msg}"))
             if successes_exif:

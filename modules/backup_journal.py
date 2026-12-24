@@ -47,6 +47,7 @@ import json
 import os
 import threading
 import time
+from contextlib import contextmanager
 from typing import Any, Dict
 
 from .logger_util import get_logger
@@ -60,6 +61,9 @@ log = get_logger()
 _journal_lock = threading.Lock()
 
 _JOURNAL_FILENAME = "pending_undo.json"
+
+# How long to wait for another window's write (each takes milliseconds)
+_LOCK_TIMEOUT_MS = 10_000
 
 # Recognized top-level keys in the journal. Kept as a constant so typos in
 # call sites fail loudly during development rather than silently creating a
@@ -101,6 +105,35 @@ def get_app_data_dir() -> str:
 def _journal_path() -> str:
     """Return the path to the journal file in the writable app-data directory."""
     return os.path.join(get_app_data_dir(), _JOURNAL_FILENAME)
+
+
+class _JournalBusy(OSError):
+    """Another running instance holds the journal."""
+
+
+@contextmanager
+def _exclusive_journal():
+    """Hold the journal for one read-modify-write, also against other
+    running instances of the application (they share the file).
+
+    Raises:
+        _JournalBusy: If another instance does not release it in time.
+    """
+    with _journal_lock:
+        try:
+            from PyQt6.QtCore import QLockFile
+        except ImportError:  # headless use without Qt
+            yield
+            return
+        lock = QLockFile(f"{_journal_path()}.lock")
+        # Any other error means no lock file can be created here (e.g. the
+        # folder is missing); the write itself then reports the problem.
+        if not lock.tryLock(_LOCK_TIMEOUT_MS) and lock.error() == QLockFile.LockError.LockFailedError:
+            raise _JournalBusy("The undo journal is in use by another window")
+        try:
+            yield
+        finally:
+            lock.unlock()
 
 
 def _set_aside_corrupt_journal(path: str, reason: str) -> None:
@@ -151,6 +184,17 @@ def _read_for_update_unlocked() -> Dict[str, Any] | None:
     except OSError as e:
         log.error(f"Could not read undo journal, leaving it unchanged: {e}")
         return None
+
+
+@contextmanager
+def _writable_journal():
+    """The journal for one read-modify-write; None if it must not be written."""
+    try:
+        with _exclusive_journal():
+            yield _read_for_update_unlocked()
+    except _JournalBusy as e:
+        log.error(str(e))
+        yield None
 
 
 def _write_journal_unlocked(data: Dict[str, Any]) -> bool:
@@ -206,8 +250,7 @@ def save_backup(key: str, data: Dict[str, Any]) -> bool:
     Returns:
         True if the journal was written.
     """
-    with _journal_lock:
-        journal = _read_for_update_unlocked()
+    with _writable_journal() as journal:
         if journal is None:
             return False
         if data:
@@ -224,8 +267,7 @@ def clear_backup(key: str) -> bool:
     Returns:
         True if the journal was written or nothing had to be removed.
     """
-    with _journal_lock:
-        journal = _read_for_update_unlocked()
+    with _writable_journal() as journal:
         if journal is None:
             return False
         if key not in journal:
@@ -246,8 +288,7 @@ def update_entries(changes: Dict[str, Dict[str, Any]]) -> bool:
     Returns:
         True if the journal was written.
     """
-    with _journal_lock:
-        journal = _read_for_update_unlocked()
+    with _writable_journal() as journal:
         if journal is None:
             return False
         for key, change in changes.items():
@@ -292,8 +333,7 @@ def rekey_journal(path_mapping: Dict[str, str], keys=("timestamp_backup", "exif_
     moved = {old: new for old, new in path_mapping.items() if old != new}
     if not moved:
         return True
-    with _journal_lock:
-        journal = _read_for_update_unlocked()
+    with _writable_journal() as journal:
         if journal is None:
             return False
         changed = False
@@ -314,13 +354,13 @@ def rekey_journal(path_mapping: Dict[str, str], keys=("timestamp_backup", "exif_
 
 def clear_all() -> None:
     """Remove the entire journal file."""
-    with _journal_lock:
-        path = _journal_path()
-        try:
+    path = _journal_path()
+    try:
+        with _exclusive_journal():
             if os.path.exists(path):
                 os.remove(path)
-        except OSError as e:
-            log.warning(f"Could not remove undo journal {path!r}: {e}")
+    except OSError as e:
+        log.warning(f"Could not remove undo journal {path!r}: {e}")
 
 
 class PersistedBackupDict(dict):
@@ -351,15 +391,14 @@ class PersistedBackupDict(dict):
         # the only copy of the file's *original* values.
         self._loaded = not load_existing
         self._ensure_loaded()
-        super().update(*args, **kwargs)
         if args or kwargs:
-            self._save()
+            self.update(*args, **kwargs)
 
     def _ensure_loaded(self) -> bool:
         """Take over the entries on disk; False while they cannot be read.
 
-        Saving replaces the whole journal key, so nothing may be saved
-        before the existing entries are known.
+        Nothing may be saved before the existing entries are known: they
+        hold the files' original values and must win over later ones.
         """
         if not self._loaded:
             try:
@@ -373,8 +412,12 @@ class PersistedBackupDict(dict):
             self._loaded = True
         return True
 
-    def _save(self) -> bool:
-        return self._ensure_loaded() and save_backup(self._journal_key, dict(self))
+    def _save(self, changed=(), removed=()) -> bool:
+        """Write only the given entries: the journal may meanwhile hold
+        entries of another window that this dict does not know."""
+        return self._ensure_loaded() and update_entries({
+            self._journal_key: {"set": {key: self[key] for key in changed}, "remove": list(removed)},
+        })
 
     def record_original(self, key, value) -> bool:
         """Store ``value`` only if ``key`` has no backup yet (first write wins).
@@ -404,42 +447,47 @@ class PersistedBackupDict(dict):
         """
         if not self._ensure_loaded():
             return set()
-        new = {key: value for key, value in values.items() if key not in self}
-        if new:
-            super().update(new)
-            if not self._save():
-                for key in new:
-                    super().pop(key)
+        with _writable_journal() as journal:
+            if journal is None:
                 return set()
+            # Another window may have backed up some of these files meanwhile
+            entries = dict(journal.get(self._journal_key) or {})
+            super().update(entries)
+            new = {key: value for key, value in values.items() if key not in self}
+            if new:
+                journal[self._journal_key] = {**entries, **new}
+                journal["_last_updated"] = time.time()
+                if not _write_journal_unlocked(journal):
+                    return set()
+                super().update(new)
         return set(new)
 
     def remove_many(self, keys) -> None:
         """Remove several entries with a single journal write."""
-        removed = False
-        for key in keys:
-            if key in self:
-                super().pop(key)
-                removed = True
+        removed = [key for key in keys if key in self]
+        for key in removed:
+            super().pop(key, None)
         if removed:
-            self._save()
+            self._save(removed=removed)
 
     def __setitem__(self, key, value) -> None:
         super().__setitem__(key, value)
-        self._save()
+        self._save([key])
 
     def __delitem__(self, key) -> None:
         super().__delitem__(key)
-        self._save()
+        self._save(removed=[key])
 
     def update(self, *args, **kwargs) -> None:  # type: ignore[override]
-        super().update(*args, **kwargs)
-        self._save()
+        changes = dict(*args, **kwargs)
+        super().update(changes)
+        self._save(changes)
 
     def clear(self) -> None:
         super().clear()
         clear_backup(self._journal_key)
 
-    def pop(self, *args):
-        result = super().pop(*args)
-        self._save()
+    def pop(self, key, *default):
+        result = super().pop(key, *default)
+        self._save(removed=[key])
         return result

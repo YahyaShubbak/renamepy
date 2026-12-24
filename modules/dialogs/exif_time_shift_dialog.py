@@ -83,7 +83,7 @@ class TimeShiftWorker(QThread):
         from ..photo_identity import IDENTITY_KEY, is_other_photo, photo_identity
         from ..exif_service_new import (
             run_exiftool_on_files, exiftool_write_timeout,
-            existing_exiftool_tmp_files, remove_exiftool_tmp_files,
+            existing_exiftool_tmp_files, remove_exiftool_tmp_files, argfile_safe,
         )
         
         success_count = 0
@@ -134,6 +134,9 @@ class TimeShiftWorker(QThread):
                 meta = before.get(file_path) or {}
                 if not meta:
                     errors.append((file_path, "Could not read metadata - skipped (no backup possible)"))
+                    continue
+                if not argfile_safe(file_path):
+                    errors.append((file_path, "Unsupported characters in file name - skipped"))
                     continue
                 if file_path not in exif_backup:
                     fields = {field: meta[field] for field in BACKUP_DATE_FIELDS if field in meta}

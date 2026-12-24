@@ -38,10 +38,25 @@ def argfile_safe(value) -> bool:
     Argument files (``-@``) and the pipe to the persistent ExifTool process
     carry one argument per line, so a line break (or NUL) in a file name or
     a tag value would turn the rest into further ExifTool options - with
-    write access to the user's files.
+    write access to the user's files. A name that is not valid UTF-8 (Linux,
+    e.g. from an old Latin-1 archive) cannot be written to an argument file.
     """
     text = value.decode("utf-8", "replace") if isinstance(value, bytes) else str(value)
-    return not any(c in text for c in "\r\n\0")
+    return not any(c in text for c in "\r\n\0") and _is_unicode(text)
+
+
+def _is_unicode(text: str) -> bool:
+    """False if *text* contains undecodable bytes (as lone surrogates)."""
+    try:
+        text.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def _read_argument(path: str):
+    """*path* for a read through PyExifTool: raw bytes if it is not valid UTF-8."""
+    return path if _is_unicode(path) else os.fsencode(path)
 
 
 def argfile_path_line(path: str) -> str:
@@ -206,6 +221,11 @@ CAPTURE_DATE_FIELDS = (
     "CreateDate",
 )
 
+_SUBSECOND_TAGS = {
+    "EXIF:DateTimeOriginal": "EXIF:SubSecTimeOriginal",
+    "EXIF:CreateDate": "EXIF:SubSecTimeDigitized",
+}
+
 _DATETIME_RE = re.compile(
     r"^(\d{4})[:\-](\d{2})[:\-](\d{2})"
     r"(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?)?"
@@ -363,26 +383,29 @@ class ExifService:
                 if is_cancelled is not None and is_cancelled():
                     break
                 chunk = path_pairs[i : i + chunk_size]
-                chunk_norms = [norm for norm, _orig in chunk]
+                # ExifTool reports a name that is not valid UTF-8 altered, so
+                # its result could not be matched: read those one by one
+                readable = [pair for pair in chunk if _is_unicode(pair[0])]
+                chunk_norms = [norm for norm, _orig in readable]
 
                 try:
-                    batch_meta = None
+                    batch_meta = None if readable else []
                     with self._exiftool_lock:
-                        if self._ensure_exiftool_running(exiftool_path):
+                        if readable and self._ensure_exiftool_running(exiftool_path):
                             batch_meta = self._exiftool_instance.get_metadata(chunk_norms)
                     if batch_meta is None:
                         if temp_helper is None:
                             temp_helper = new_exiftool_helper(exiftool_path)
                             temp_helper.__enter__()
                         batch_meta = temp_helper.get_metadata(chunk_norms)
-                    results.update(self._map_batch_results(chunk, batch_meta))
+                    results.update(self._map_batch_results(readable, batch_meta))
                 except Exception as e:
                     # Usually one unreadable file makes ExifTool exit non-zero
                     # for the whole chunk; the process itself is fine.
                     log.warning(f"Batch ExifTool failed for chunk, falling back to per-file: {e}")
-                    for norm, orig in chunk:
-                        if orig not in results:
-                            results[orig] = self._read_single(norm, exiftool_path, temp_helper)
+                for norm, orig in chunk:
+                    if orig not in results:
+                        results[orig] = self._read_single(norm, exiftool_path, temp_helper)
                 done += len(chunk)
                 if progress is not None:
                     progress(done, total)
@@ -411,7 +434,7 @@ class ExifService:
         """Read one file with *helper* (if given) or the shared/temporary process."""
         try:
             if helper is not None:
-                return usable_metadata(helper.get_metadata([normalized_path])[0])
+                return usable_metadata(helper.get_metadata([_read_argument(normalized_path)])[0])
             return self._get_exiftool_metadata_shared(normalized_path, exiftool_path)
         except Exception as e:
             log.debug(f"Per-file ExifTool fallback failed for {normalized_path}: {e}")
@@ -431,6 +454,23 @@ class ExifService:
             if dt is not None:
                 return dt
         return None
+
+    @staticmethod
+    def parse_subseconds_from_raw(meta: dict) -> float:
+        """Fraction of a second of the capture time (0.0 if not recorded)."""
+        for field in CAPTURE_DATE_FIELDS:
+            value = (meta or {}).get(field)
+            if parse_exif_datetime(value) is None:
+                continue
+            # EXIF keeps the fraction in a tag of its own, others in the date
+            subsec_tag = _SUBSECOND_TAGS.get(field)
+            if subsec_tag:
+                digits = str(meta.get(subsec_tag, "")).strip()
+            else:
+                match = re.search(r":\d{2}\.(\d+)", str(value))
+                digits = match.group(1) if match else ""
+            return float(f"0.{digits}") if digits.isascii() and digits.isdigit() else 0.0
+        return 0.0
 
     @staticmethod
     def parse_date_from_raw(meta: dict) -> str | None:
@@ -649,7 +689,8 @@ class ExifService:
         try:
             with self._exiftool_lock:
                 if self._ensure_exiftool_running(exiftool_path):
-                    return usable_metadata(self._exiftool_instance.get_metadata([normalized_path])[0])
+                    return usable_metadata(self._exiftool_instance.get_metadata(
+                        [_read_argument(normalized_path)])[0])
         except Exception as e:
             # get_metadata raises for an unreadable file although the shared
             # process is fine; only a dead process is replaced (on next use).
@@ -659,7 +700,7 @@ class ExifService:
         # use a temporary process for this one read.
         try:
             with new_exiftool_helper(exiftool_path) as et:
-                return usable_metadata(et.get_metadata([normalized_path])[0])
+                return usable_metadata(et.get_metadata([_read_argument(normalized_path)])[0])
         except Exception as e2:
             log.warning(f"Could not read metadata of {normalized_path}: {e2}")
             return {}
