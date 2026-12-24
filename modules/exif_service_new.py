@@ -82,7 +82,7 @@ def run_exiftool_on_files(exiftool_path: str, options: list[str], file_paths: li
 
     safe_paths = [p for p in file_paths if argfile_safe(p)]
     if len(safe_paths) < len(file_paths):
-        log.warning(f"Skipped {len(file_paths) - len(safe_paths)} file(s) with a line break in the name")
+        log.warning(f"Skipped {len(file_paths) - len(safe_paths)} file(s) with unsupported characters in the name")
     if not safe_paths:
         return subprocess.CompletedProcess(
             [exiftool_path, *options], 1, "", "Unsupported characters in file name"
@@ -192,7 +192,7 @@ def _refuse_line_breaks(helper) -> None:
 
     def checked_execute(*params, **kwargs):
         if not all(argfile_safe(param) for param in params):
-            raise ValueError("Unsupported characters in file name (line break)")
+            raise ValueError("Unsupported characters in file name")
         return execute(*params, **kwargs)
 
     helper.execute = checked_execute

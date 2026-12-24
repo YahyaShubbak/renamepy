@@ -389,15 +389,15 @@ class TestBackupsKeepOriginals:
                               {"EXIF:ModifyDate": "2024:05:01 09:00:00"}, hour) is True
 
     def test_shift_options_include_video_tags(self, monkeypatch):
-        from modules.dialogs.exif_time_shift_dialog import TimeShiftWorker, VIDEO_SHIFT_TAGS
+        from modules.dialogs.exif_time_shift_dialog import TimeShiftWorker, BACKUP_DATE_FIELDS
         run = MagicMock(return_value=MagicMock(returncode=0, stderr=""))
         monkeypatch.setattr("subprocess.run", run)
         monkeypatch.setattr("modules.exif_processor.get_exiftool_metadata_batch",
                             lambda paths, *a, **k: {p: {"EXIF:DateTimeOriginal": "2024:01:01 10:00:00"} for p in paths})
         TimeShiftWorker(["/p/a.mov"], 0, 45, "backward", "/fake/exiftool").run()
         cmd = run.call_args[0][0]
-        assert "-AllDates-=0:45:00" in cmd
-        assert all(f"-{tag}-=0:45:00" in cmd for tag in VIDEO_SHIFT_TAGS)
+        assert not any("AllDates" in arg for arg in cmd)  # would shift more than is backed up
+        assert all(f"-{tag}-=0:45:00" in cmd for tag in BACKUP_DATE_FIELDS)
 
     def test_zero_time_shift_is_refused(self, qapp, monkeypatch):
         from PyQt6.QtWidgets import QMessageBox

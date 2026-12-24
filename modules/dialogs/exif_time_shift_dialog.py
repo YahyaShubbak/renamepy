@@ -20,8 +20,11 @@ from ..logger_util import get_logger
 log = get_logger()
 
 
-# Date tags backed up before a shift (restored by
+# Date tags that are shifted, and backed up before (restored by
 # exif_processor.restore_exif_timestamps, which only accepts these tags).
+# They are named one by one because "-AllDates" also changes the same dates in
+# other places (XMP, PNG, video user data) that no backup would cover.
+# ExifTool ignores tags a file does not have.
 BACKUP_DATE_FIELDS = (
     'EXIF:DateTimeOriginal',
     'EXIF:CreateDate',
@@ -33,22 +36,10 @@ BACKUP_DATE_FIELDS = (
     'QuickTime:MediaCreateDate',
     'QuickTime:MediaModifyDate',
     'QuickTime:CreationDate',  # Apple "Keys": local time + zone, names iPhone videos
-    # -AllDates also shifts these where they exist (e.g. edited in Lightroom)
+    # Present e.g. after editing in Lightroom
     'XMP:DateTimeOriginal',
     'XMP:CreateDate',
     'XMP:ModifyDate',
-)
-
-# "-AllDates" covers DateTimeOriginal, CreateDate and ModifyDate only. A video
-# keeps its track/media dates and Apple's CreationDate - which ranks first
-# for naming (CAPTURE_DATE_FIELDS) - so they are shifted explicitly.
-# ExifTool ignores tags a file does not have.
-VIDEO_SHIFT_TAGS = (
-    'QuickTime:TrackCreateDate',
-    'QuickTime:TrackModifyDate',
-    'QuickTime:MediaCreateDate',
-    'QuickTime:MediaModifyDate',
-    'QuickTime:CreationDate',
 )
 
 
@@ -100,14 +91,13 @@ class TimeShiftWorker(QThread):
             delta_minutes = -delta_minutes
         delta = timedelta(minutes=delta_minutes)
 
-        # ExifTool accepts: -AllDates+=HH:MM:SS or -AllDates-=HH:MM:SS
+        # ExifTool accepts: -TAG+=HH:MM:SS or -TAG-=HH:MM:SS
         hours_shift = abs(delta_minutes) // 60
         minutes_shift = abs(delta_minutes) % 60
         time_shift = f"{hours_shift}:{minutes_shift:02d}:00"
         operator = "+=" if delta_minutes >= 0 else "-="
         # -P keeps the file's modification time (ExifTool rewrites the file).
-        options = [f"-AllDates{operator}{time_shift}",
-                   *(f"-{tag}{operator}{time_shift}" for tag in VIDEO_SHIFT_TAGS),
+        options = [*(f"-{tag}{operator}{time_shift}" for tag in BACKUP_DATE_FIELDS),
                    "-overwrite_original", "-P"]
         
         for start in range(0, total_files, SHIFT_CHUNK):

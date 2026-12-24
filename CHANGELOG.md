@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Undo could write one photo's dates into another photo** that had taken over its name (moved or deleted files, restarted camera numbering). Backups now carry identifying tags of their photo; a contradicting file is left alone, and renaming to a free name drops a leftover backup stored under it.
-- **Undoing a time shift left XMP dates shifted** (e.g. files edited in Lightroom): they are now backed up and restored. Files whose only dates are XMP can be shifted too.
+- **Undoing a time shift left XMP dates shifted** (e.g. files edited in Lightroom): they are now backed up and restored. Files whose only dates are XMP can be shifted too. The shift changes exactly the dates it has backed up; date copies elsewhere (PNG text, video user data) are left alone.
 - **Two open windows could erase each other's undo backups** when both worked at the same time. Each now writes only its own entries, and writes are locked between processes.
 - **A file name that is not valid UTF-8** (Linux, e.g. from an old archive) made the app report a failed rename although all files were renamed, and its capture date was not read. The date is now read, and only that file's original name is reported as not saved to its metadata.
 - **Burst shots were numbered in the wrong order when the camera's file number restarted** (DSC09999, DSC00001): fractions of a second are now used for sorting.

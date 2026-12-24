@@ -1113,8 +1113,8 @@ class FileRenamerApp(QMainWindow):
         # Backups are keyed by path, so they must follow renamed files
         # (the worker already did the same for the on-disk journal).
         if moved:
-            self.timestamp_backup = rekey_entries(self.timestamp_backup, moved)
-            self.exif_backup = rekey_entries(self.exif_backup, moved)
+            self.timestamp_backup = rekey_entries(self.timestamp_backup, moved, drop_stale=True)
+            self.exif_backup = rekey_entries(self.exif_backup, moved, drop_stale=True)
             self.original_filenames = self._merge_rename_mapping(rename_mapping)
 
         # Rebuild file list widget

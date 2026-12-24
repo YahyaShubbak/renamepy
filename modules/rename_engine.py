@@ -989,7 +989,7 @@ class RenameWorkerThread(QThread):
                     renamed_files.append(entry.target)
                 if key in stepwise:
                     # Backups follow before another file takes this name
-                    backup_journal.rekey_journal({entry.source: entry.target})
+                    backup_journal.rekey_journal({entry.source: entry.target}, drop_stale=True)
             except Exception as e:
                 errors.append((entry.source, str(e)))
         self.progress_value.emit(total, total)
@@ -1006,7 +1006,8 @@ class RenameWorkerThread(QThread):
                 "original_filenames": {"remove": [p for p in stale if path_key(p) not in here]},
             })
             backup_journal.rekey_journal(
-                {old: new for old, new in moved.items() if path_key(old) not in stepwise}
+                {old: new for old, new in moved.items() if path_key(old) not in stepwise},
+                drop_stale=True,
             )
 
         # Write original filenames into the renamed photos (one batched

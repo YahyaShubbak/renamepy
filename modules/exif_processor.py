@@ -510,12 +510,19 @@ def batch_sync_exif_dates(file_paths, exiftool_path=None, progress_callback=None
     use_custom = bool(options and options.get('use_custom') and options.get('custom_dt'))
     # Also read with a custom date: the backups need the photos' identity
     raw_batch = {}
-    can_prefetch = EXIFTOOL_AVAILABLE and file_paths
+    # (if ExifTool is there; a custom date works without it)
+    can_prefetch = EXIFTOOL_AVAILABLE and file_paths and (
+        not use_custom or exiftool_path or getattr(_default_exif_service, "_exiftool_path", None)
+    )
     if can_prefetch:
         try:
             if _default_exif_service:
                 # Reuse the shared ExifService — no extra process needed
-                raw_batch = _default_exif_service.batch_get_raw_metadata(file_paths, chunk_size=100)
+                raw_batch = _default_exif_service.batch_get_raw_metadata(
+                    file_paths, chunk_size=100, is_cancelled=is_cancelled,
+                    progress=progress_callback and (
+                        lambda done, total: progress_callback(f"Reading metadata: {done} of {total} files")),
+                )
             else:
                 # Fallback: one-shot ExifTool helper (slower)
                 raw_batch = {}

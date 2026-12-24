@@ -126,10 +126,17 @@ def _exclusive_journal():
             yield
             return
         lock = QLockFile(f"{_journal_path()}.lock")
-        # Any other error means no lock file can be created here (e.g. the
-        # folder is missing); the write itself then reports the problem.
-        if not lock.tryLock(_LOCK_TIMEOUT_MS) and lock.error() == QLockFile.LockError.LockFailedError:
-            raise _JournalBusy("The undo journal is in use by another window")
+        # Polled here: tryLock(timeout) sleeps up to several seconds between
+        # attempts and hardly ever meets a gap while another window is busy.
+        deadline = time.monotonic() + _LOCK_TIMEOUT_MS / 1000
+        while not lock.tryLock(0):
+            if lock.error() != QLockFile.LockError.LockFailedError:
+                # No lock file can be created here (e.g. the folder is
+                # missing); the write itself then reports the problem.
+                break
+            if time.monotonic() >= deadline:
+                raise _JournalBusy("The undo journal is in use by another window")
+            time.sleep(0.005)
         try:
             yield
         finally:
@@ -242,10 +249,8 @@ def load_journal() -> Dict[str, Dict[str, Any]]:
 def save_backup(key: str, data: Dict[str, Any]) -> bool:
     """Persist ``data`` under ``key`` in the on-disk journal (full replace).
 
-    This overwrites any previous contents for ``key`` with ``data`` as given,
-    so callers that maintain the authoritative in-memory dict (like
-    ``PersistedBackupDict``) should pass the complete current dict, not a
-    delta.
+    This overwrites any previous contents for ``key``, including entries of
+    another running instance; use ``update_entries`` to change single ones.
 
     Returns:
         True if the journal was written.
@@ -304,28 +309,32 @@ def update_entries(changes: Dict[str, Dict[str, Any]]) -> bool:
         return _write_journal_unlocked(journal)
 
 
-def rekey_entries(entries: Dict[str, Any], path_mapping: Dict[str, str]) -> Dict[str, Any]:
+def rekey_entries(entries: Dict[str, Any], path_mapping: Dict[str, str],
+                  drop_stale: bool = False) -> Dict[str, Any]:
     """Return a copy of ``entries`` with keys moved from old to new paths.
 
     Backups are keyed by file path, so after a rename (or an undo of one)
     they must follow the file, otherwise a later restore looks for a path
-    that no longer exists. A file only ever moves to a free name, so an entry
-    already stored under a new path belongs to a file that is gone and is
-    dropped (unless that file is itself part of the mapping).
+    that no longer exists. The entry of a moved file replaces one already
+    stored under its new path.
+
+    Args:
+        drop_stale: Also drop an entry stored under a new path if the file
+            moving there has none. For renames: the name was free, so the
+            entry belongs to a file that is gone. Not for an undo: after a
+            crash between a rename and its re-keying, the backup is still
+            stored under the original name the file now returns to.
     """
     moved = {old: new for old, new in path_mapping.items() if old != new}
-    taken = set(moved.values())
-    result = {}
-    for path, value in entries.items():
-        if path in moved:
-            result[moved[path]] = value
-        elif path not in taken:
-            result[path] = value
+    stale = set(moved.values()) if drop_stale else set()
+    result = {path: value for path, value in entries.items() if path not in moved and path not in stale}
+    result.update({new: entries[old] for old, new in moved.items() if old in entries})
     return result
 
 
-def rekey_journal(path_mapping: Dict[str, str], keys=("timestamp_backup", "exif_backup")) -> bool:
-    """Move journal entries of ``keys`` from old to new paths.
+def rekey_journal(path_mapping: Dict[str, str], keys=("timestamp_backup", "exif_backup"),
+                  drop_stale: bool = False) -> bool:
+    """Move journal entries of ``keys`` from old to new paths (see ``rekey_entries``).
 
     Returns:
         True if the journal was written or nothing had to be moved.
@@ -340,7 +349,7 @@ def rekey_journal(path_mapping: Dict[str, str], keys=("timestamp_backup", "exif_
         for key in keys:
             entries = journal.get(key)
             if entries and any(old in entries or new in entries for old, new in moved.items()):
-                entries = rekey_entries(entries, moved)
+                entries = rekey_entries(entries, moved, drop_stale)
                 if entries:
                     journal[key] = entries
                 else:

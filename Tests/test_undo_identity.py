@@ -34,15 +34,26 @@ def no_shared_service(monkeypatch):
 # A stale backup at a path that another photo uses now
 # ---------------------------------------------------------------------------
 class TestRekeyDropsStaleTargets:
+    @pytest.mark.parametrize("drop_stale", [False, True])
     @pytest.mark.parametrize("order", [("/p/a", "/p/b"), ("/p/b", "/p/a")])
-    def test_incoming_backup_wins(self, order):
+    def test_incoming_backup_wins(self, order, drop_stale):
         entries = {path: path for path in order}
-        assert rekey_entries(entries, {"/p/a": "/p/b"}) == {"/p/b": "/p/a"}
+        assert rekey_entries(entries, {"/p/a": "/p/b"}, drop_stale) == {"/p/b": "/p/a"}
 
     def test_file_without_backup_does_not_inherit_one(self):
         backup_journal.save_backup("exif_backup", {"/p/b": {"x": "old"}, "/p/c": {"x": "c"}})
-        assert rekey_journal({"/p/a": "/p/b"}) is True
+        assert rekey_journal({"/p/a": "/p/b"}, drop_stale=True) is True
         assert load_journal()["exif_backup"] == {"/p/c": {"x": "c"}}
+
+    def test_undo_after_a_crash_keeps_the_backup(self, tmp_path):
+        """The app died after A -> B, before A's backup was moved to B."""
+        from modules.handlers.undo_handler import _do_restore_filenames
+        a, b = str(tmp_path / "A.jpg"), str(tmp_path / "B.jpg")
+        (tmp_path / "B.jpg").write_bytes(b"x")
+        backup_journal.save_backup("exif_backup", {a: {"x": "original"}})
+        backup_journal.save_backup("original_filenames", {b: "A.jpg"})
+        assert _do_restore_filenames([(b, "A.jpg")], lambda msg: None)[2] == {b: a}
+        assert load_journal()["exif_backup"] == {a: {"x": "original"}}
 
     def test_chain_and_unchanged_names_keep_their_backups(self):
         entries = {"/p/a": 1, "/p/b": 2, "/p/c": 3}
@@ -171,6 +182,24 @@ def test_undo_of_a_time_shift_restores_xmp_dates(qapp, tmp_path):
     assert "XMP-exif" in before
     assert _shift([path])[0] == 1
     assert "13:00:00" in _dates(path) and "12:00:00" not in _dates(path)
+    assert _undo()[2] == []
+    assert _dates(path) == before
+
+
+@needs_exiftool
+def test_time_shift_changes_nothing_without_a_backup(qapp, tmp_path):
+    """-AllDates also moved PNG dates, which are not backed up."""
+    from PyQt6.QtGui import QImage
+    image = QImage(16, 16, QImage.Format.Format_RGB32)
+    image.fill(0)
+    path = str(tmp_path / "a.png")
+    assert image.save(path, "PNG")
+    date = "2024:05:01 12:00:00"
+    _exiftool("-q", "-overwrite_original", f"-EXIF:DateTimeOriginal={date}", f"-PNG:ModifyDate={date}", path)
+    before = _dates(path)
+    assert "[PNG]" in before
+    assert _shift([path])[0] == 1
+    assert _dates(path) != before
     assert _undo()[2] == []
     assert _dates(path) == before
 
