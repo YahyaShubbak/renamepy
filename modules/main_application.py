@@ -37,6 +37,7 @@ from .state_model import RenamerState
 from .settings_manager import SettingsManager
 from .backup_journal import load_journal as _load_undo_journal
 from .photo_identity import merge_backups
+from .utils.ui_helpers import plain_tooltip
 
 
 class FileRenamerApp(QMainWindow):
@@ -1041,13 +1042,15 @@ class FileRenamerApp(QMainWindow):
         self.files.extend(current_files)
         self.file_list_manager.update_file_list()
     
-    def _show_rename_results(self, renamed_files, errors):
+    def _show_rename_results(self, renamed_files, errors, synced=None):
         """
         Show results dialog with success/error information.
         
         Args:
             renamed_files: List of successfully renamed files
             errors: List of (file_path, message) tuples
+            synced: Number of files whose timestamps were synchronized, if
+                that was all there was to do (file names left as they are)
         """
         if errors:
             error_lines = [
@@ -1057,10 +1060,13 @@ class FileRenamerApp(QMainWindow):
 
             # Show detailed error report
             error_dialog = QDialog(self)
-            error_dialog.setWindowTitle("Rename Results")
+            error_dialog.setWindowTitle("Rename Results" if synced is None else "Timestamp Sync Results")
             error_layout = QVBoxLayout(error_dialog)
             
-            success_label = QLabel(f"Successfully renamed: {len(renamed_files)} files")
+            success_label = QLabel(
+                f"Successfully renamed: {len(renamed_files)} files" if synced is None
+                else f"Timestamps synchronized: {synced} files"
+            )
             success_label.setStyleSheet(self._label_style("success", bold=True))
             error_layout.addWidget(success_label)
 
@@ -1079,6 +1085,10 @@ class FileRenamerApp(QMainWindow):
             
             error_dialog.resize(600, 400)
             error_dialog.exec()
+        elif synced is not None:
+            QMessageBox.information(
+                self, "Success", f"Timestamps of {synced} files synchronized.\nFile names were left as they are."
+            )
         else:
             QMessageBox.information(self, "Success", f"All files renamed successfully!\n{len(renamed_files)} files processed.")
     
@@ -1099,6 +1109,9 @@ class FileRenamerApp(QMainWindow):
         """
         from .backup_journal import rekey_entries
 
+        # Only timestamps synchronized: the result is about them, not names
+        worker = self.worker
+        synced = worker.synced_count if worker is not None and worker.leave_names else None
         self._release_worker()
         self._close_progress()
         rename_mapping = rename_mapping or {}
@@ -1128,11 +1141,12 @@ class FileRenamerApp(QMainWindow):
         self._ui_set_busy(False)
         
         # Show results dialog
-        self._show_rename_results(renamed_files, errors)
+        self._show_rename_results(renamed_files, errors, synced=synced)
         
         # Update preview and status
         self.update_preview()
-        self.status.showMessage(f"Completed: {len(renamed_files)} files renamed", 5000)
+        done = f"{len(renamed_files)} files renamed" if synced is None else f"timestamps of {synced} files synchronized"
+        self.status.showMessage(f"Completed: {done}", 5000)
 
     def on_rename_error(self, error_message):
         self._release_worker()
@@ -1267,7 +1281,7 @@ class FileRenamerApp(QMainWindow):
                 if file_path and is_media_file(file_path):
                     # Show file info as tooltip
                     file_info = f"File: {os.path.basename(file_path)}\nPath: {file_path}"
-                    item.setToolTip(file_info)
+                    item.setToolTip(plain_tooltip(file_info))
         return super().eventFilter(obj, event)
 
 

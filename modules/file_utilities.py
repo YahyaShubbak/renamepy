@@ -195,11 +195,56 @@ def sanitize_filename(filename: str) -> str:
         return ""
     
     # Limit length to prevent filesystem issues (keep extension)
-    if len(filename) > 200:
+    while (excess := excess_name_length(filename)) > 0:
         base, ext = os.path.splitext(filename)
-        filename = base[:200-len(ext)] + ext
+        if not base:
+            break
+        filename = base[:-_chars_to_cut(excess)] + ext
     
     return filename
+
+
+# Longest new name. A file system allows 255 units (see _name_units); the rest
+# is room for "(1)" on a conflict and for ExifTool's "_exiftool_tmp".
+MAX_NAME_CHARS = 200
+MAX_NAME_UNITS = 230
+
+
+def _name_units(text: str) -> int:
+    """Length of *text* as file systems count it: UTF-16 units on Windows,
+    UTF-8 bytes elsewhere (an umlaut is 2 there, an emoji 4)."""
+    if os.name == "nt":
+        return len(text.encode("utf-16-le", "surrogatepass")) // 2
+    return len(text.encode("utf-8", "surrogatepass"))
+
+
+def excess_name_length(filename: str) -> int:
+    """By how much *filename* exceeds the length limit for new names (<= 0: fits)."""
+    return max(len(filename) - MAX_NAME_CHARS, _name_units(filename) - MAX_NAME_UNITS)
+
+
+def _chars_to_cut(excess: int) -> int:
+    """Characters to remove at once without cutting too much (1 character
+    is up to 4 units); repeat until the name fits."""
+    return max(1, excess // 4)
+
+
+def fit_name_parts(parts, separator: str, extension: str) -> list:
+    """Shorten the longest of a new name's *parts* until the name fits.
+
+    Cutting off the end of the whole name instead would lose the sequence
+    number, so that all photos of a batch end up with the same name.
+    """
+    parts = list(parts)
+    extension = extension.ljust(5)  # RAW + .jpeg: the same cut for both
+    while (excess := excess_name_length(separator.join(parts) + extension)) > 0:
+        i = max(range(len(parts)), key=lambda k: len(parts[k]), default=None)
+        if i is None or len(parts[i]) <= 10:
+            break  # nothing but short parts: sanitize_filename cuts the end
+        text = parts[i][:-min(_chars_to_cut(excess), len(parts[i]) - 10)]
+        parts[i] = text.rstrip("_-. ") or text
+    return parts
+
 
 def sanitize_final_filename(filename):
     """
@@ -223,7 +268,7 @@ def validate_path_length(file_path: str) -> bool:
 
     - **Windows**: 260 chars total (classic) or 32,767 with long-path support;
       filename component max 255.
-    - **macOS / Linux**: 4096 chars total path; 255 chars filename component.
+    - **macOS / Linux**: 4096 bytes total path; 255 bytes filename component.
 
     On Windows, long-path support is detected via the registry key
     ``HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem\\LongPathsEnabled``.
@@ -245,7 +290,7 @@ def validate_path_length(file_path: str) -> bool:
         # POSIX (Linux, macOS) — PATH_MAX is typically 4096
         max_path = 4096
 
-    return len(file_path) <= max_path and len(filename) <= max_filename
+    return _name_units(file_path) <= max_path and _name_units(filename) <= max_filename
 
 
 def _get_windows_max_path() -> int:
@@ -432,6 +477,19 @@ def is_case_variant(source: str, target: str) -> bool:
         return False
 
 
+def is_case_sensitive(path: str) -> bool:
+    """True if the folder of the existing file *path* can hold both
+    ``IMG.jpg`` and ``img.jpg`` (depends on the file system, not the OS)."""
+    base, ext = os.path.splitext(path)
+    variant = base + ext.swapcase()
+    if not os.path.exists(variant):
+        return os.path.exists(path)
+    try:
+        return not os.path.samefile(path, variant)
+    except OSError:
+        return False
+
+
 def safe_rename(source: str, target: str) -> None:
     """Rename *source* to *target* without ever overwriting an existing file.
 
@@ -487,7 +545,7 @@ def safe_rename(source: str, target: str) -> None:
 _WINDOWS_FORBIDDEN_CHARS = set('<>:"/\\|?*')
 
 
-def is_safe_restore_name(original_name, current_path: str) -> bool:
+def is_safe_restore_name(original_name, current_path: str, recorded: bool = False) -> bool:
     """Validate a filename that an undo operation wants to restore.
 
     Original names can come from file metadata (XMP/EXIF), which is
@@ -495,14 +553,28 @@ def is_safe_restore_name(original_name, current_path: str) -> bool:
     a plain basename in the same directory that keeps the file's extension,
     so a crafted value like ``..\\..\\Startup\\x.bat`` or ``/etc/x`` can never
     move or re-type a file.
+
+    Args:
+        recorded: The application noted the name itself before renaming the
+            file (undo journal). The file did have it, so outside Windows it
+            may also contain a backslash, control characters or spaces at
+            the ends. It still has to stay in the folder and keep its type.
     """
     if not isinstance(original_name, str) or not original_name:
         return False
-    if original_name != original_name.strip() or original_name in ('.', '..'):
+    if original_name in ('.', '..') or '\0' in original_name:
         return False
     if len(original_name) > 255:
         return False
-    if any(ord(c) < 32 or c in _WINDOWS_FORBIDDEN_CHARS for c in original_name):
+    if os.name == "nt":
+        forbidden = _WINDOWS_FORBIDDEN_CHARS
+    else:
+        forbidden = {'/'} if recorded else {'/', '\\'}
+    if any(c in forbidden for c in original_name):
+        return False
+    if (os.name == "nt" or not recorded) and (
+        original_name != original_name.strip() or any(ord(c) < 32 for c in original_name)
+    ):
         return False
     if os.path.isabs(original_name) or os.path.basename(original_name) != original_name:
         return False

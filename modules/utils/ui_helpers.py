@@ -3,7 +3,10 @@ UI Helper Utilities - Common utility functions for UI operations
 Extracted from main_application.py to reduce clutter
 """
 
+import html
 import os
+
+from PyQt6.QtCore import Qt
 
 from ..file_utilities import FileConstants, is_image_file, is_video_file
 
@@ -39,3 +42,14 @@ def calculate_stats(files):
         'images': total_images, 
         'videos': videos
     }
+
+
+def plain_tooltip(text: str) -> str:
+    """*text* for ``setToolTip``, shown literally.
+
+    Qt renders a tooltip that looks like HTML, and tooltips have no plain-text
+    setting. Metadata and names of files from elsewhere must not load images.
+    """
+    if not Qt.mightBeRichText(text):
+        return text
+    return f'<p style="white-space:pre">{html.escape(text)}</p>'

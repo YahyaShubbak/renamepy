@@ -13,6 +13,8 @@ from PyQt6.QtWidgets import (
     QHeaderView, QPlainTextEdit, QCheckBox, QAbstractItemView,
 )
 
+from ..utils.ui_helpers import plain_tooltip
+
 
 class RenamePlanModel(QAbstractTableModel):
     """Table model over a list of rename_engine.PlanEntry objects."""
@@ -60,7 +62,7 @@ class RenamePlanModel(QAbstractTableModel):
                 return self._folder(entry)
             return entry.note
         if role == Qt.ItemDataRole.ToolTipRole:
-            return f"{entry.source}\n→ {entry.target}"
+            return plain_tooltip(f"{entry.source}\n→ {entry.target}")
         if role == Qt.ItemDataRole.ForegroundRole:
             if not entry.changed:
                 return QColor("gray")

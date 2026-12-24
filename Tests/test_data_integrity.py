@@ -244,10 +244,19 @@ class TestRestoreNameValidation:
 
     @pytest.mark.parametrize("name", [
         "../x.jpg", "..\\..\\Startup\\x.jpg", "/etc/x.jpg", "C:\\x.jpg", "sub/x.jpg",
-        "x.bat", "", " x.jpg", "..", "a\x00.jpg", "a:b.jpg",
+        "x.bat", "", " x.jpg", "..", "a\x00.jpg", "a\n.jpg",
     ])
     def test_rejects_unsafe(self, name):
         assert is_safe_restore_name(name, "/photos/2024-05-01_001.jpg") is False
+
+    @pytest.mark.parametrize("name", ["a:b.jpg", "a?.jpg", '"a".jpg', "<a>.jpg"])
+    def test_characters_windows_forbids(self, name):
+        """On Windows "a:b.jpg" would write a hidden stream of the file "a"."""
+        assert is_safe_restore_name(name, "/photos/2024-05-01_001.jpg") is (os.name != "nt")
+
+    @pytest.mark.parametrize("name", ["../x.jpg", "sub/x.jpg", "/etc/x.jpg", "x.bat", "", "..", "a\x00.jpg"])
+    def test_recorded_names_stay_in_the_folder_too(self, name):
+        assert is_safe_restore_name(name, "/photos/2024-05-01_001.jpg", recorded=True) is False
 
     @pytest.mark.parametrize("name", ["DSC00001.JPG", "IMG_1234.jpg", "Urlaub Müller (2).jpg"])
     def test_accepts_plain_names(self, name):

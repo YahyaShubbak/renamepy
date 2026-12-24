@@ -32,6 +32,7 @@ from ..exif_service_new import EXIFTOOL_AVAILABLE, format_exposure_time
 from ..handlers import extract_image_number
 from ..exif_undo_manager import get_rename_info, _parse_legacy_user_comment
 from ..logger_util import get_logger
+from ..utils.ui_helpers import plain_tooltip
 
 log = get_logger()
 
@@ -309,7 +310,9 @@ class MetadataDialogManager:
                     row_layout.addSpacing(QCheckBox().sizeHint().width())
                 
                 # Label
-                label = QLabel(f"{label_text}: {value}")
+                label = QLabel()
+                label.setTextFormat(Qt.TextFormat.PlainText)  # untrusted: never HTML
+                label.setText(f"{label_text}: {value}")
                 label.setStyleSheet("margin-left: 5px;")
                 row_layout.addWidget(label)
                 
@@ -347,13 +350,15 @@ class MetadataDialogManager:
                 original_row = QHBoxLayout()
                 original_row.setContentsMargins(0, 2, 0, 2)
                 
-                original_label = QLabel(f"📝 Original: {rename_info['original_filename']}")
+                original_label = QLabel()
+                original_label.setTextFormat(Qt.TextFormat.PlainText)
+                original_label.setText(f"📝 Original: {rename_info['original_filename']}")
                 original_label.setStyleSheet("margin-left: 5px; color: #2196F3; font-weight: bold;")
-                original_label.setToolTip(
+                original_label.setToolTip(plain_tooltip(
                     f"This file was renamed from '{rename_info['original_filename']}'\n"
                     f"Rename date: {rename_info.get('rename_date', 'Unknown')}\n\n"
                     "You can restore the original filename using the Undo function."
-                )
+                ))
                 original_row.addWidget(original_label)
                 original_row.addStretch()
                 layout.addLayout(original_row)

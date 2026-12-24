@@ -223,3 +223,50 @@ def test_camera_info_errors_are_warnings(tmp_path, window, warnings_logged):
 
     assert f"Error extracting camera info from {photo}: busy" in warnings_logged
     assert f"Error extracting shooting settings from {photo}: busy" in warnings_logged
+
+
+def test_sync_only_reports_the_synchronized_files(qtbot, tmp_path, window, monkeypatch):
+    """Regression: "All files renamed successfully! 0 files processed"."""
+    from PyQt6.QtWidgets import QMessageBox
+    from modules import main_application
+
+    paths = [str(tmp_path / name) for name in ("a.jpg", "b.jpg")]
+    for path in paths:
+        with open(path, "wb") as f:
+            f.write(b"x")
+    window.files[:] = paths
+    window.update_file_list()
+    window.checkbox_sync_exif_date.setChecked(True)
+    window.checkbox_leave_names.setChecked(True)
+
+    dialog = MagicMock()
+    dialog.return_value.exec.return_value = QDialog.DialogCode.Accepted
+    dialog.return_value.get_result.return_value = {
+        "use_custom": True, "custom_dt": datetime.datetime(2024, 5, 1, 10)}
+    monkeypatch.setattr(main_application, "TimestampSyncOptionsDialog", dialog)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: QMessageBox.StandardButton.Yes)
+    shown = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: shown.append(args[2]))
+
+    window.rename_files_action()
+    qtbot.waitUntil(lambda: _threads_released(window), timeout=20000)
+
+    assert len(shown) == 1
+    assert "Timestamps of 2 files synchronized" in shown[0] and "renamed" not in shown[0]
+    assert os.path.getmtime(paths[0]) == datetime.datetime(2024, 5, 1, 10).timestamp()
+
+
+def test_detected_metadata_is_shown_as_text(window):
+    """A crafted camera name must not make a label load an image."""
+    from PyQt6.QtCore import Qt
+    html = '<img src="/tmp/x.png">'
+    window.files[:] = ["/x/a.jpg"]
+    window.exif_method = "exiftool"
+    window.detected_camera = window.detected_lens = html
+    window.detected_shooting_settings = {key: html for key in window.shooting_setting_labels}
+    window.update_camera_lens_labels()
+    window.update_shooting_settings_labels()
+    labels = [window.camera_model_label, window.lens_model_label, *window.shooting_setting_labels.values()]
+    assert len(labels) > 2 and all("<img" in label.text() for label in labels[:2])
+    assert all(label.textFormat() == Qt.TextFormat.PlainText for label in labels)
+    window.files.clear()

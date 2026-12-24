@@ -384,6 +384,7 @@ class MainWindowUI:
         camera_checkbox_layout = QHBoxLayout()
         window.checkbox_camera = QCheckBox("Include camera model in filename")
         window.camera_model_label = QLabel("(detecting...)")
+        window.camera_model_label.setTextFormat(Qt.TextFormat.PlainText)  # shows file metadata
         window.camera_model_label.setStyleSheet("color: gray; font-style: italic;")
         camera_checkbox_layout.addWidget(window.checkbox_camera)
         camera_checkbox_layout.addWidget(window.camera_model_label)
@@ -395,6 +396,7 @@ class MainWindowUI:
         lens_checkbox_layout = QHBoxLayout()
         window.checkbox_lens = QCheckBox("Include lens in filename")
         window.lens_model_label = QLabel("(detecting...)")
+        window.lens_model_label.setTextFormat(Qt.TextFormat.PlainText)
         window.lens_model_label.setStyleSheet("color: gray; font-style: italic;")
         lens_checkbox_layout.addWidget(window.checkbox_lens)
         lens_checkbox_layout.addWidget(window.lens_model_label)
@@ -421,6 +423,7 @@ class MainWindowUI:
             checkbox = QCheckBox(label_text)
             checkbox.setEnabled(False)
             value_label = QLabel("(no files selected)")
+            value_label.setTextFormat(Qt.TextFormat.PlainText)
             value_label.setStyleSheet("color: gray; font-style: italic;")
             row.addWidget(checkbox)
             row.addWidget(value_label)

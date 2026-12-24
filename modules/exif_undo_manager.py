@@ -25,7 +25,7 @@ from typing import Optional, Tuple, List
 from .logger_util import get_logger
 from .exif_service_new import (
     exiftool_write_timeout, existing_exiftool_tmp_files, remove_exiftool_tmp_files,
-    argfile_safe, argfile_path_line, EXIFTOOL_CHARSET_ARGS,
+    argfile_safe, argfile_path_line, keep_mtime_fraction, EXIFTOOL_CHARSET_ARGS,
 )
 
 log = get_logger()
@@ -270,7 +270,8 @@ def batch_write_original_filenames(
         try:
             cmd = [exiftool_path, "-@", argfile,
                    "-common_args", "-overwrite_original", "-P", *EXIFTOOL_CHARSET_ARGS]
-            proc = _run_exiftool(cmd, timeout=exiftool_write_timeout(chunk_paths))
+            with keep_mtime_fraction(chunk_paths):
+                proc = _run_exiftool(cmd, timeout=exiftool_write_timeout(chunk_paths))
             stderr = proc.stderr.strip()
             if proc.returncode != 0:
                 log.warning(f"ExifTool reported errors while writing original filenames: {stderr}")
@@ -347,7 +348,8 @@ def clear_original_filename_from_exif(
             cmd.append(f"-{EXIF_USER_COMMENT_FIELD}=")
         cmd.append(file_path)
 
-        result = _run_exiftool(cmd, timeout=exiftool_write_timeout([file_path]))
+        with keep_mtime_fraction([file_path]):
+            result = _run_exiftool(cmd, timeout=exiftool_write_timeout([file_path]))
 
         if result.returncode == 0:
             log.debug(f"Cleared original filename from metadata: {file_path}")

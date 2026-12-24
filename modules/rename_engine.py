@@ -56,8 +56,17 @@ def _mtime_or_zero(path: str) -> float:
 
 
 def _date_from_filename(path: str) -> Optional[str]:
-    m = re.search(r'(20\d{2})(\d{2})(\d{2})', os.path.basename(path))
-    return f"{m.group(1)}{m.group(2)}{m.group(3)}" if m else None
+    """YYYYMMDD from e.g. ``IMG_20240501_1030.jpg``, if it is a real date.
+
+    Not from the middle of a longer number (``1620123456789.jpg`` is a time
+    in milliseconds).
+    """
+    for m in re.finditer(r'(?<!\d)(20\d{2})(\d{2})(\d{2})', os.path.basename(path)):
+        try:
+            return datetime.date(*map(int, m.groups())).strftime('%Y%m%d')
+        except ValueError:
+            continue
+    return None
 
 
 def _date_from_mtime(path: str) -> Optional[str]:
@@ -554,7 +563,7 @@ class RenamePlanner:
                 target_path = self.resolve_safe_target(path, new_name, reserved_targets, vacating)
 
                 if not validate_path_length(target_path):
-                    errors.append((path, f"Target path too long: {len(target_path)} chars"))
+                    errors.append((path, "New name or folder path is too long for the file system"))
                     continue
 
                 note = ""
@@ -824,6 +833,7 @@ class RenameWorkerThread(QThread):
         self.plan: List[PlanEntry] = list(kwargs.get('plan') or [])
         self.plan_errors: List[Tuple[str, str]] = list(kwargs.get('plan_errors') or [])
         self.was_cancelled = False
+        self.synced_count = 0  # files whose timestamps were synchronized
         self.planner = RenamePlanner(
             files,
             camera_prefix=camera_prefix,
@@ -896,6 +906,7 @@ class RenameWorkerThread(QThread):
         )
         if self.isInterruptionRequested():
             self.was_cancelled = True
+        self.synced_count = len(successes)
 
         if successes:
             self.progress_update.emit(f"Successfully synced dates for {len(successes)} files")

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - **Undo restore validates original names from file metadata**: a crafted `OriginalName`/`PreservedFileName` (e.g. `..\..\Startup\x.bat`) could move a file anywhere when clicking Restore. Only plain file names in the same folder with the same extension are accepted now; ambiguous claims (several files, one name) are skipped, and the full list is shown before restoring.
+- Camera, lens and other metadata are displayed as plain text: a crafted value could make the metadata dialog load an image file.
 - Removed the unused PowerShell timestamp helper, whose file-name argument was injectable (`powershell -Command` appends arguments to the script text).
 - EXIF restore only writes allow-listed date tags from the on-disk journal.
 
@@ -30,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Two open windows could erase each other's undo backups** when both worked at the same time. Each now writes only its own entries, and writes are locked between processes.
 - **A file name that is not valid UTF-8** (Linux, e.g. from an old archive) made the app report a failed rename although all files were renamed, and its capture date was not read. The date is now read, and only that file's original name is reported as not saved to its metadata.
 - **Burst shots were numbered in the wrong order when the camera's file number restarted** (DSC09999, DSC00001): fractions of a second are now used for sorting.
+- **Some original names could not be restored on Linux and macOS**: names with characters only Windows forbids (`IMG 12:30:05.jpg`) and names that differ only in case (`IMG.jpg`, `img.jpg`).
+- **Long names lost their sequence number**: the longest component is shortened now instead of the end of the name. Lengths are counted in bytes on Linux/macOS, so long names with umlauts no longer fail while renaming.
+- **Impossible dates from file names** (`1620123456789.jpg` became `2012-34-56`): only real dates that do not start inside a longer number are used, otherwise the file date.
+- **A timestamp sync left backups for files it did not change** (no capture date, or cancelled before their turn); a later undo reset their modification time.
+- **Writing metadata cut the file's modification time to full seconds**, and undo could not bring the fraction back.
+- A run that only synchronizes timestamps no longer reports "All files renamed successfully! 0 files processed".
 - **An unreadable undo journal was replaced by an empty one**: while it cannot be read, nothing is written to it and operations that need a backup are refused.
 - **Linux: shared ExifTool process could die and hang the app.** PyExifTool starts ExifTool with `PR_SET_PDEATHSIG`, which kills it when the *thread* that started it ends. A worker (rename, time shift) that restarted the shared process - e.g. after a chunk containing one unreadable file - left a process that died with the worker; a read in progress then looped forever. Only the main thread starts the shared process now, workers use it or a temporary process, a dead process is replaced, and an unreadable file no longer restarts it. Found with real camera images.
 - **Restoring names from file metadata left sidecars behind** (they carry no original name of their own); sidecars matching a photo's current name now follow it on every undo.

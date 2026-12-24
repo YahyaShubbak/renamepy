@@ -33,7 +33,7 @@ from PyQt6.QtWidgets import (
 from ..exif_processor import batch_restore_timestamps
 from ..backup_journal import update_entries as _update_journal, rekey_entries, rekey_journal
 from ..file_utilities import (
-    is_safe_restore_name, safe_rename, find_sidecars, sidecar_target, rename_order, path_key,
+    is_safe_restore_name, is_case_sensitive, safe_rename, find_sidecars, sidecar_target, rename_order, path_key,
 )
 from ..logger_util import get_logger
 from ..photo_identity import IDENTITY_KEY, is_other_photo
@@ -169,7 +169,8 @@ def _do_restore_filenames(
         if idx % 20 == 0:
             progress(f"Restoring file names {idx + 1}/{total}...")
         try:
-            if not is_safe_restore_name(original_filename, current_file):
+            # Names from metadata passed the stricter check in _validate_candidates
+            if not is_safe_restore_name(original_filename, current_file, recorded=True):
                 errors.append(f"Refusing unsafe original name for {os.path.basename(current_file)}")
                 continue
             if not os.path.exists(current_file):
@@ -564,9 +565,11 @@ class UndoHandler:
         self, candidates: list[tuple[str, str]]
     ) -> list[tuple[str, str]]:
         """Drop unsafe names and names claimed by several files in one folder."""
+        recorded_names = self.app.original_filenames
         safe: list[tuple[str, str]] = []
         for current_file, original_filename in candidates:
-            if is_safe_restore_name(original_filename, current_file):
+            recorded = recorded_names.get(current_file) == original_filename
+            if is_safe_restore_name(original_filename, current_file, recorded=recorded):
                 safe.append((current_file, original_filename))
             else:
                 self._rejected.append((
@@ -575,9 +578,13 @@ class UndoHandler:
                 ))
 
         claims: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
+        case_sensitive: dict[str, bool] = {}  # per folder
         for current_file, original_filename in safe:
-            key = (os.path.normcase(os.path.dirname(current_file)), original_filename.lower())
-            claims[key].append((current_file, original_filename))
+            folder = os.path.normcase(os.path.dirname(current_file))
+            if folder not in case_sensitive:
+                case_sensitive[folder] = is_case_sensitive(current_file)
+            name = original_filename if case_sensitive[folder] else original_filename.lower()
+            claims[(folder, name)].append((current_file, original_filename))
 
         result: list[tuple[str, str]] = []
         for entries in claims.values():

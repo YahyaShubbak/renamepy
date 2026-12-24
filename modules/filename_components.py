@@ -179,8 +179,12 @@ def build_ordered_components(**kwargs) -> List[str]:
 
 
 def compose_filename(parts: List[str], separator: str, extension: str) -> str:
-    """Join components with the separator ("None" = no separator) and sanitize."""
-    from .file_utilities import sanitize_final_filename
+    """Join components with the separator ("None" = no separator) and sanitize.
+
+    A name that would be too long loses the end of its longest component,
+    never the sequence number.
+    """
+    from .file_utilities import fit_name_parts, sanitize_final_filename
 
     sep = '' if separator in (None, 'None') else separator
-    return sanitize_final_filename(sep.join(parts) + extension)
+    return sanitize_final_filename(sep.join(fit_name_parts(parts, sep, extension)) + extension)

@@ -580,9 +580,10 @@ def batch_sync_exif_dates(file_paths, exiftool_path=None, progress_callback=None
                     originals[file_path][IDENTITY_KEY] = identity
             except OSError as e:
                 log.debug(f"Could not read timestamps of {file_path}: {e}")
-        backup_data.record_originals(originals)
+        created = backup_data.record_originals(originals)
 
         stopped = False
+        synced = set()
         for i, file_path in enumerate(chunk, start=start):
             if cancelled(i):
                 stopped = True
@@ -604,12 +605,26 @@ def batch_sync_exif_dates(file_paths, exiftool_path=None, progress_callback=None
 
             if success:
                 successes.append((file_path, message))
+                synced.add(file_path)
             else:
                 errors.append((file_path, message))
+        # Files left alone (no date, cancelled) need no backup: a later undo
+        # would discard changes made to them after this run
+        backup_data.remove_many([
+            f for f in created if f not in synced and _mtime_is(f, originals[f]['mtime'])
+        ])
         if stopped:
             break
 
     return successes, errors, backup_data
+
+
+def _mtime_is(file_path, mtime) -> bool:
+    try:
+        return os.stat(file_path).st_mtime == mtime
+    except OSError:
+        return False
+
 
 def batch_restore_timestamps(backup_data, progress_callback=None):
     """
@@ -761,7 +776,7 @@ def batch_restore_exif_timestamps(backup_data, exiftool_path, progress_callback=
     from .exif_service_new import (
         EXIFTOOL_CHARSET_ARGS, exiftool_write_timeout,
         existing_exiftool_tmp_files, remove_exiftool_tmp_files,
-        argfile_safe, argfile_path_line,
+        argfile_safe, argfile_path_line, keep_mtime_fraction,
     )
 
     successes = []
@@ -815,7 +830,8 @@ def batch_restore_exif_timestamps(backup_data, exiftool_path, progress_callback=
             # -P keeps the file's modification time (ExifTool rewrites the file).
             cmd = [exiftool_path, "-@", argfile,
                    "-common_args", "-overwrite_original", "-P", *EXIFTOOL_CHARSET_ARGS]
-            result = _run_exiftool(cmd, timeout=exiftool_write_timeout(chunk_paths))
+            with keep_mtime_fraction(chunk_paths):
+                result = _run_exiftool(cmd, timeout=exiftool_write_timeout(chunk_paths))
             stderr = result.stderr or ""
         except subprocess.TimeoutExpired:
             chunk_failure = "ExifTool operation timed out"

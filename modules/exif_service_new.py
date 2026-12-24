@@ -5,6 +5,7 @@ Replaces global variables with instance variables for better thread safety and t
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import threading
@@ -65,6 +66,31 @@ def argfile_path_line(path: str) -> str:
     return f"./{path}" if path[:1] in ("-", "#") else path
 
 
+@contextlib.contextmanager
+def keep_mtime_fraction(file_paths):
+    """Put back the fraction of a second of the files' modification times.
+
+    ExifTool's ``-P`` keeps them to the full second only. A time that differs
+    by more than that was changed on purpose and stays.
+    """
+    before = {}
+    for path in file_paths:
+        try:
+            before[path] = os.stat(path).st_mtime_ns
+        except OSError:
+            pass
+    try:
+        yield
+    finally:
+        for path, mtime in before.items():
+            try:
+                now = os.stat(path)
+                if 0 < abs(now.st_mtime_ns - mtime) < 1_000_000_000:
+                    os.utime(path, ns=(now.st_atime_ns, mtime))
+            except OSError as e:
+                log.debug(f"Could not restore the exact modification time of {path}: {e}")
+
+
 def run_exiftool_on_files(exiftool_path: str, options: list[str], file_paths: list[str],
                           timeout: int = 60) -> subprocess.CompletedProcess:
     """Run one ExifTool command on several files (same options for all).
@@ -92,15 +118,16 @@ def run_exiftool_on_files(exiftool_path: str, options: list[str], file_paths: li
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(argfile_path_line(p) for p in safe_paths) + "\n")
-        return subprocess.run(
-            [exiftool_path, *options, *EXIFTOOL_CHARSET_ARGS, "-@", argfile],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
+        with keep_mtime_fraction(safe_paths):
+            return subprocess.run(
+                [exiftool_path, *options, *EXIFTOOL_CHARSET_ARGS, "-@", argfile],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
     finally:
         try:
             os.remove(argfile)
