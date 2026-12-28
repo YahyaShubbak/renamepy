@@ -5,10 +5,13 @@ on:
     branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
-  # requirements.txt uses version ranges: a weekly run notices a new release
-  # inside a range that breaks something, before users install it.
+  # pyproject.toml uses version ranges: a weekly run with the newest versions
+  # notices a release that breaks something, before users install it.
   schedule:
     - cron: "0 5 * * 1"
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -18,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         include:
           - os: windows-latest
             python-version: "3.12"
@@ -32,8 +35,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+    - uses: astral-sh/setup-uv@v6
       with:
         python-version: ${{ matrix.python-version }}
 
@@ -52,19 +54,21 @@ jobs:
       if: runner.os == 'Windows'
       run: choco install exiftool -y --no-progress
 
+    - name: Take the newest packages (weekly run)
+      if: github.event_name == 'schedule'
+      run: uv lock --upgrade
+
     - name: Install Python dependencies
-      run: |
-        python -m pip install --upgrade pip
-        python -m pip install -r requirements-dev.txt
+      run: uv sync --locked
 
     - name: Compile all modules
-      run: python -m compileall -q modules RenameFiles.py Tests
+      run: uv run --no-sync python -m compileall -q modules scripts RenameFiles.py Tests
 
     - name: Static checks (ruff)
-      run: python -m ruff check modules RenameFiles.py Tests
+      run: uv run --no-sync ruff check modules scripts RenameFiles.py Tests
 
     - name: Run tests
-      run: python -m pytest Tests -q -rs
+      run: uv run --no-sync pytest Tests -q -rs
 
   minimum-versions:
     name: Tests with the oldest supported dependencies
@@ -74,7 +78,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
-    - uses: actions/setup-python@v5
+    - uses: astral-sh/setup-uv@v6
       with:
         python-version: "3.10"
 
@@ -84,85 +88,65 @@ jobs:
         sudo apt-get install -y libimage-exiftool-perl libegl1 libgl1 libxkbcommon0 \
           libxkbcommon-x11-0 libxcb-cursor0 libfontconfig1 libdbus-1-3
 
-    - name: Install lower bounds of requirements.txt
+    - name: Install the lower bounds of pyproject.toml
       run: |
-        python -m pip install --upgrade pip
-        python -m pip install "PyQt6==6.5.3" "PyQt6-Qt6==6.5.3" "PyExifTool==0.5.5" "pytest>=8,<10" "pytest-qt>=4.4,<5"
+        uv sync --locked
+        uv pip install "PyQt6==6.5.3" "PyQt6-Qt6==6.5.3" "PyExifTool==0.5.5"
 
     - name: Run tests
-      run: python -m pytest Tests -q -rs
+      run: uv run --no-sync pytest Tests -q -rs
 
-  install-linux:
-    name: install.sh --yes (Ubuntu, path with spaces and brackets)
-    runs-on: ubuntu-latest
+  # The way a user gets RenamePy. uv and ExifTool are not there yet, so this also tests how they are installed.
+  installer:
+    name: Installer (${{ matrix.os }}, path with spaces, brackets and umlaut)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, run: ./run.sh, python: .venv/bin/python }
+          - { os: macos-latest, run: ./run.sh, python: .venv/bin/python }
+          - { os: windows-latest, run: cmd //c run.bat, python: .venv/Scripts/python.exe }
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONIOENCODING: utf-8
+    defaults:
+      run:
+        shell: bash
+        working-directory: "Fotos [2024] Jürgen (Uni)/renamepy"
     steps:
-    - uses: actions/checkout@v4
-      with:
-        path: "Fotos [2024] (Uni)/renamepy"
-    - name: Install non-interactively
-      working-directory: "Fotos [2024] (Uni)/renamepy"
-      run: ./install.sh --yes --venv < /dev/null
-    - name: The environment imports the app's packages
-      working-directory: "Fotos [2024] (Uni)/renamepy"
-      env:
-        QT_QPA_PLATFORM: offscreen
-      run: .venv/bin/python -c "import PyQt6.QtWidgets, exiftool; print('ok')"
-
-  install-windows:
-    name: install.bat -Yes (Windows, path with spaces, brackets, parentheses)
-    runs-on: windows-latest
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        path: "Fotos [2024] Juergen (Uni)/renamepy"
-    - uses: actions/setup-python@v5
-      with:
-        python-version: "3.12"
-    - name: Install non-interactively (venv, with the ExifTool download)
-      shell: cmd
-      working-directory: "Fotos [2024] Juergen (Uni)/renamepy"
-      run: call install.bat -Yes -ForceVenv < NUL
-    - name: The environment imports the app's packages and finds ExifTool
-      shell: pwsh
-      working-directory: "Fotos [2024] Juergen (Uni)/renamepy"
-      env:
-        QT_QPA_PLATFORM: offscreen
-      run: |
-        .\renamepy\Scripts\python.exe -c "import PyQt6.QtWidgets, exiftool; from modules.exif_processor import find_exiftool_path; p = find_exiftool_path(); print(p); assert p"
-
-  lint-scripts:
-    name: Installer scripts
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v4
-
-    - name: ShellCheck install.sh
-      run: shellcheck install.sh
-
-    - name: Parse PowerShell scripts
-      shell: pwsh
-      run: |
-        $failed = $false
-        foreach ($file in @("install.ps1", "setup_exiftool.ps1")) {
-          $tokens = $null; $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count) {
-            $errors | ForEach-Object { Write-Host "${file}:$($_.Extent.StartLineNumber): $($_.Message)" }
-            $failed = $true
-          } else {
-            Write-Host "$file parses OK"
-          }
-        }
-        if ($failed) { exit 1 }
-
-    - name: Batch files use CRLF and ASCII
-      run: |
-        # cmd.exe mis-parses labels/goto in LF-only batch files (.gitattributes
-        # enforces CRLF on checkout); non-ASCII text breaks in OEM code pages.
-        for f in *.bat; do
-          file "$f" | grep -q "CRLF line terminators" || { echo "$f must use CRLF line endings"; exit 1; }
-          if LC_ALL=C grep -q '[^[:print:][:space:]]' "$f"; then
-            echo "$f must be ASCII-only"; exit 1
-          fi
-        done
-        echo "Batch files OK"
+      - uses: actions/checkout@v4
+        with:
+          path: "Fotos [2024] Jürgen (Uni)/renamepy"
+      - run: ${{ matrix.run }} --install --yes
+      - name: ExifTool is found and reads a photo
+        run: |
+          result="$(${{ matrix.python }} scripts/check.py)"
+          echo "$result"
+          grep "the date of a photo is read" <<< "$result"
+      - name: Start, and see whether it is still running after 20 seconds
+        run: |
+          ${{ matrix.run }} --start &
+          sleep 20
+          kill -0 $!
+          if [ "$RUNNER_OS" = Windows ]; then taskkill //F //IM python.exe; else kill $!; fi
+          wait || true
+      - name: Update, after which it has to work, with the new packages or the old ones
+        run: |
+          ${{ matrix.run }} --update --yes 2>&1 | tee "$RUNNER_TEMP/update.log" ||
+            grep "The previous versions are back" "$RUNNER_TEMP/update.log"
+          ${{ matrix.python }} scripts/check.py
+      - name: Uninstall, which keeps the undo data
+        run: |
+          data="$(${{ matrix.python }} -c '
+          from PyQt6.QtCore import QCoreApplication
+          from modules.backup_journal import get_app_data_dir
+          QCoreApplication.setOrganizationName("FileRenamer")
+          QCoreApplication.setApplicationName("File Renamer")
+          print(get_app_data_dir(), end="")')"
+          echo '{}' > "$data/pending_undo.json"
+          ${{ matrix.run }} --uninstall --yes
+          test ! -e .venv
+          test -z "$(ls -d exiftool-* 2>/dev/null)"
+          test -e "$data/pending_undo.json"

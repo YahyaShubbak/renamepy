@@ -1,0 +1,51 @@
+[project]
+name = "renamepy"
+version = "0"
+description = "Renames photos by the date, camera and lens in their metadata"
+requires-python = ">=3.10,<3.15"
+# The ranges are tested in CI: the oldest versions in the "minimum-versions" job, the newest ones every week.
+dependencies = [
+    "PyQt6>=6.5,<7",  # 6.5+ for automatic dark-mode detection
+    "PyExifTool>=0.5.5,<0.6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8,<10",
+    "pytest-qt>=4.4,<5",
+    "ruff>=0.6,<1",
+]
+
+[tool.uv]
+package = false
+required-version = ">=0.13"
+# Wait a week before using new releases: by then, harmful ones have usually been found and removed.
+exclude-newer = "7 days"
+
+[tool.launcher]
+title = "RenamePy"
+start = ["python", "RenameFiles.py"]
+check = ["python", "scripts/check.py"]
+setup = ["python", "-m", "modules.installer", "setup"]
+uninstall = ["python", "-m", "modules.installer", "uninstall"]
+download = "about 100 MB"
+keeps = "your photos, RenamePy's settings and what it needs to undo renames. README.md says where that is."
+shortcut = { icon = "icon.ico", categories = "Graphics;Photography;" }
+
+[[tool.launcher.system]]
+name = "Qt libraries"
+why = "without them the window cannot open"
+required = true
+pacman = "mesa libxcb xcb-util xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-cursor libxkbcommon libxkbcommon-x11 fontconfig freetype2 dbus libglvnd"
+apt = "libgl1 libegl1 libxcb-xinerama0 libxcb-cursor0 libxcb-shape0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libfreetype6 libdbus-1-3"
+dnf = "mesa-libGL mesa-libEGL libxkbcommon-x11 xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil"
+
+# Nothing for winget and no "command": on Windows, modules/installer.py downloads ExifTool into this folder.
+[[tool.launcher.system]]
+name = "ExifTool"
+why = "without it, RenamePy knows only the dates of the files, but no dates and cameras of the photos"
+required = true
+pacman = "perl-image-exiftool"
+apt = "libimage-exiftool-perl"
+dnf = "perl-Image-ExifTool"
+brew = "exiftool"

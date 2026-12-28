@@ -47,133 +47,62 @@ A powerful and user-friendly PyQt6 application for batch renaming image files wi
 
 ## 📋 Requirements
 
-### System Requirements
-- **Python**: 3.10 or higher (required for modern type hints)
-- **Operating System**: Windows, macOS, Linux (cross-platform compatible)
+- **Windows 10 or newer, macOS 14 or newer, or Linux** (glibc 2.34 or newer, e.g. Ubuntu 22.04)
+- About 500 MB of disk space (Python included)
 
-### Python Dependencies
-Listed in `requirements.txt` (the installers install them for you):
-```bash
-pip install "PyQt6>=6.5,<7"            # Core GUI framework
-pip install "PyExifTool>=0.5.5,<0.6"   # ExifTool Python wrapper (required)
-```
-The quotes matter: without them the shell reads `>` as a redirection.
-
-### External Dependencies
-- **ExifTool**: Professional metadata extraction tool
-  - 📥 **Download**: Get latest from [exiftool.org](https://exiftool.org)
-  - 📦 **Package Managers**: Available via Chocolatey, Homebrew, apt-get
-  - 🔧 **Manual Setup**: Extract to program folder or system PATH
+You do not need to install Python, PyQt6 or PyExifTool yourself: the launcher does that, in a folder of its own.
 
 ## 🚀 Installation
 
-### Option 1: Automated Installation (Recommended)
+Get the program with `git clone https://github.com/YahyaShubbak/renamepy.git`, or on GitHub with
+**Code → Download ZIP** and extract it. Then:
 
-**Linux (Arch / Manjaro / Debian / Ubuntu / Mint / Fedora / openSUSE) and macOS:**
-```bash
-git clone https://github.com/YahyaShubbak/renamepy.git
-cd renamepy
-./install.sh
-```
-The script handles everything: system dependencies (Qt6 libs and ExifTool via pacman/apt/dnf/zypper, or ExifTool via Homebrew on macOS), environment creation (Conda or venv with Python ≥ 3.10), package installation and an application-menu entry.
+- **Windows:** double-click `run.bat`
+- **Linux:** double-click `run.sh`, or start `./run.sh` in a terminal
+- **macOS:** start `./run.sh` in a terminal the first time; it offers an icon for the desktop
 
-> 💡 **macOS**: the system `python3` (Xcode tools) is 3.9, which is too old. `install.sh` looks for `python3.10`–`python3.13`; install one with `brew install python@3.12` if none is found.
+The same file installs, starts, updates and uninstalls RenamePy. It asks before every step; Enter takes the
+answer in capital letters. It uses [uv](https://docs.astral.sh/uv/), which it offers to install if it is missing.
 
-**Windows:**
-```batch
-git clone https://github.com/YahyaShubbak/renamepy.git
-cd renamepy
-install.bat
-```
-> 💡 Double-click `install.bat` — it handles PowerShell execution policy automatically. ExifTool is downloaded and installed as part of the process (latest version is detected automatically, the download is verified against the official SHA-256 checksum). Start the app afterwards with `start.bat` or the desktop shortcut.
+| Command | |
+|---|---|
+| `./run.sh` | install; later a menu: start, update, settings, uninstall |
+| `./run.sh --start` | start without the menu |
+| `./run.sh --update` | look for a new version of RenamePy and of its packages; if they do not work, the old ones come back |
+| `./run.sh --install` | repair the installation |
+| `./run.sh --uninstall` | remove it, but keep your settings and the undo data |
+| `--yes` after `--install`, `--update` or `--uninstall` | ask nothing, take the default answers |
 
-Unattended installation (e.g. for scripts or CI): `./install.sh --yes` or
-`install.bat -Yes` takes every default answer; this also happens
-automatically when there is no terminal to ask. To use a Python venv even
-if conda is installed: `./install.sh --venv` / `install.bat -ForceVenv`.
-Windows also has `-SkipExifCheck`.
+On Windows, write `run.bat` instead of `./run.sh`.
 
-> 💡 **Conda**: the installers create the environment from **conda-forge**
-> only. Anaconda's own `defaults` channel falls under its terms of service,
-> which require a paid licence in organisations with more than 200 people
-> (universities included), and recent conda versions refuse it until the
-> terms are accepted.
+### ExifTool (required for EXIF data)
 
-### Option 2: Manual Installation
-```bash
-git clone https://github.com/YahyaShubbak/renamepy.git
-cd renamepy
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt     # Windows: .venv\Scripts\python.exe -m pip ...
-.venv/bin/python RenameFiles.py                         # Windows: .venv\Scripts\python.exe RenameFiles.py
-```
-A virtual environment is needed on current Debian/Ubuntu and Homebrew
-Python: a plain `pip install` into the system Python is refused there
-("externally-managed-environment", PEP 668).
+Without [ExifTool](https://exiftool.org), RenamePy can only use the dates of the files.
 
-> ⚠️ **Linux users**: You also need Qt6 system libraries and ExifTool:
-> - **Arch**: `sudo pacman -S mesa libxcb xcb-util xcb-util-cursor libxkbcommon libxkbcommon-x11 perl-image-exiftool`
-> - **Debian/Ubuntu**: `sudo apt install python3-venv libgl1 libegl1 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxkbcommon0 libxkbcommon-x11-0 libimage-exiftool-perl`
-> - **Fedora**: `sudo dnf install perl-Image-ExifTool mesa-libGL mesa-libEGL libxkbcommon-x11 xcb-util-cursor xcb-util-wm`
->
-> **macOS**: `brew install exiftool`
+- **Windows:** the installer offers to download it into the program folder and compares it with the SHA-256
+  checksum from exiftool.org. You can do that later as well: `run.bat`, then **Settings**. To do it by hand,
+  extract the ZIP from exiftool.org into the program folder; no renaming is necessary.
+- **Linux (pacman, apt, dnf) and macOS with Homebrew:** the installer offers the package of your system, as well
+  as the libraries Qt needs.
+- **openSUSE:** `sudo zypper install exiftool libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0`
 
-### Option 3: Download ZIP
-1. On GitHub, click **Code → Download ZIP**
-2. Extract it
-3. Run `install.bat` (Windows) or `./install.sh` (Linux/macOS)
+### Coming from the old installer (`install.sh`, `install.bat`)
 
-### ExifTool Setup (Required for EXIF Data)
+Get the new version and start `run.sh` or `run.bat`. Your settings and the undo data stay, the old icon is replaced,
+and on Windows you are asked whether the old `renamepy` folder may go.
 
-> 💡 **Linux**: ExifTool is installed automatically by `install.sh` (via pacman/apt). No extra steps needed!
+- If `git pull` complains about `activate_env.bat`, which the old installer has changed, run
+  `git checkout activate_env.bat` first.
+- A conda environment is not used any more. To remove it: `conda env remove -n renamepy`
 
-> 💡 **Windows**: No Renaming Required! The application automatically detects both `exiftool.exe` and `exiftool(-k).exe`
+### What stays after uninstalling
 
-**Option A: Download from Official Site (Windows, Recommended)**
-1. Go to [exiftool.org](https://exiftool.org) and download the Windows version
-2. Extract the archive (e.g., `exiftool-13.33_64.zip`) into the program directory
-3. Keep the original folder name (e.g., `exiftool-13.33_64`) and place it in the program directory
-4. Renaming `exiftool(-k).exe` to `exiftool.exe` is not required
-5. The application automatically detects both `exiftool.exe` and `exiftool(-k).exe`
-
-**Option B: Package Manager Installation**
-```bash
-# Windows (Chocolatey)
-choco install exiftool
-
-# macOS (Homebrew)
-brew install exiftool
-
-# Linux (Ubuntu/Debian)
-sudo apt-get install libimage-exiftool-perl
-```
-
-**Option C: Portable Installation**
-1. Download ExifTool from [exiftool.org](https://exiftool.org)
-2. Extract to any folder containing "exiftool" in the name
-3. **No renaming required** - keep `exiftool(-k).exe` as is!
-4. The application will automatically detect it!
-
-### Uninstall
-RenamePy installs nothing system-wide, except the system packages
-`install.sh` offers (after you agreed, or by default with `--yes` / without a
-terminal). To remove it, delete:
-- the program folder (with the `renamepy/` or `.venv/` environment and any
-  `exiftool-*` folder inside it), or for conda: `conda env remove -n renamepy`
-- **Windows**: the `RenamePy` shortcut on the desktop
-- **Linux**: `~/.local/share/applications/renamepy.desktop`,
-  `~/.local/share/icons/renamepy.png` and `RenamePy.desktop` on the desktop
-- **macOS**: `RenamePy.command` on the desktop
-
-The undo journal (`pending_undo.json`) lives in the per-user app-data
-folder, e.g. `%APPDATA%\FileRenamer\File Renamer` on Windows,
-`~/.local/share/FileRenamer/File Renamer` on Linux,
-`~/Library/Application Support/FileRenamer/File Renamer` on macOS (or
-`~/.renamepy` as a fallback). Delete it only after you no longer need to
-undo a rename. The app's settings are stored by Qt under
-`RenamePy/FileRenamer`: the registry key `HKCU\Software\RenamePy\FileRenamer`
-on Windows, `~/.config/RenamePy/FileRenamer.conf` on Linux,
-`~/Library/Preferences/com.renamepy.FileRenamer.plist` on macOS.
+- **Undo data** (`pending_undo.json`): `%APPDATA%\FileRenamer\File Renamer` on Windows,
+  `~/.local/share/FileRenamer/File Renamer` on Linux, `~/Library/Application Support/FileRenamer/File Renamer`
+  on macOS (or `~/.renamepy` as a fallback). Delete it only when you no longer need to undo a rename.
+- **Settings:** the registry key `HKCU\Software\RenamePy\FileRenamer` on Windows,
+  `~/.config/RenamePy/FileRenamer.conf` on Linux, `~/Library/Preferences/com.renamepy.FileRenamer.plist` on macOS.
+- **uv, ExifTool and other packages of your system**, because other programs may use them.
 
 ## 📖 Usage Guide
 
@@ -237,28 +166,15 @@ Folder scans skip hidden folders, NAS thumbnail folders (e.g. Synology `@eaDir`)
 
 ### Common Issues
 
-**Q: "No EXIF support available" message**
-A: Install ExifTool and PyExifTool: `pip install PyExifTool` and download ExifTool from [exiftool.org](https://exiftool.org)
+**Q: "No EXIF support available" message, or ExifTool not detected**
+A: See [ExifTool](#exiftool-required-for-exif-data). The application looks for it in this order:
+   1. Subfolders of the program folder whose name starts with "exiftool" (newest version first)
+   2. System PATH
+   3. `C:\exiftool` and `C:\Program Files\exiftool`
 
-**Q: ExifTool not detected**
-A: The application automatically searches for ExifTool in this order:
-   1. System PATH
-   2. Program folder (next to RenameFiles.py)
-   3. Any subfolder containing "exiftool" in the name
-   4. Common installation locations
-   
-   The application looks for both file names:
-   - `exiftool.exe` (renamed version)
-   - `exiftool(-k).exe` (original download name)
-   
-   If still not detected:
-   - Download ExifTool from [exiftool.org](https://exiftool.org)
-   - Extract to a folder in the program directory (keep original name like `exiftool-13.33_64`)
-   - **No need to rename** `exiftool(-k).exe` - the app finds it automatically!
-   - Check file permissions (ExifTool must be executable)
-
-**Q: "ExifTool executable not found" error**
-A: Install PyExifTool wrapper: `pip install PyExifTool`
+**Q: The program does not start**
+A: Start `run.bat` or `./run.sh` in a terminal to see the messages. With `--install`, everything is installed
+   again. For more details, set `RENAMEPY_LOG_LEVEL=DEBUG`.
 
 **Q: Files not renaming**
 A: Check file permissions and ensure files aren't locked by other programs
@@ -282,16 +198,16 @@ Contributions are welcome! Please feel free to submit issues and pull requests.
 ```bash
 git clone https://github.com/YahyaShubbak/renamepy.git
 cd renamepy
-pip install -r requirements-dev.txt
+uv sync
 # Static checks (syntax errors, undefined names, unused imports/variables)
-python -m ruff check modules RenameFiles.py Tests
+uv run ruff check modules scripts RenameFiles.py Tests
 # Run tests (headless; tests against a real ExifTool run if one is installed)
-QT_QPA_PLATFORM=offscreen python -m pytest Tests/
+QT_QPA_PLATFORM=offscreen uv run pytest
 ```
 
 ### Reporting Issues
 Please include:
-- Operating system and Python version
+- Operating system
 - Error messages and logs
 - Steps to reproduce the issue
 - Sample files (if applicable)

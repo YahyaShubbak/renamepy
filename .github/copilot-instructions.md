@@ -15,16 +15,17 @@
 ## 🛠️ Development Environment
 
 ### Virtual Environment
-- **Environment Name**: `renamepy` (Conda) or `.venv` / `renamepy` (venv), created by `install.sh` / `install.ps1`
-- **Action Required**: Always activate the environment when opening a terminal or running commands
-- **Python Version**: 3.10 or newer is supported (CI tests 3.10–3.13); `RenameFiles.py` refuses older versions
+- **Environment**: `.venv`, created by `uv sync` (or by `run.sh` / `run.bat`, then without the development tools)
+- **Action Required**: Run commands with `uv run`, which uses this environment
+- **Python Version**: 3.10 or newer is supported (CI tests 3.10–3.14); `RenameFiles.py` refuses older versions
 - **Modern Features**: Python 3.10 features are fine; modules use `from __future__ import annotations` so `X | None` annotations never break
 
 ### Initial Setup Check
-When starting work:
-1. Verify the environment is active
-2. Confirm Python version is 3.10+
-3. Install dependencies with `pip install -r requirements-dev.txt`
+When starting work, run `uv sync`.
+
+### Installer
+- `run.sh`, `run.bat` and `scripts/launcher.py` are copies of a launcher shared by several projects: never change them here
+- What is special about RenamePy is in `[tool.launcher]` in `pyproject.toml`, `modules/installer.py` and `scripts/check.py`
 
 ---
 
@@ -230,7 +231,7 @@ The project has accumulated many markdown files that need consolidation:
    - Check availability and version
 
 ### Dependency Management
-- **Support the ranges in `requirements.txt`** - CI tests both the lower bounds and the newest releases
+- **Support the ranges in `pyproject.toml`** - CI tests both the lower bounds and the newest releases
 - **Cross-platform support mandatory** - test on Windows, Linux, macOS
 - **Handle missing dependencies gracefully** with user-friendly error messages
 
@@ -287,31 +288,19 @@ When working with the user:
 
 ## 🚀 Quick Reference Commands
 
-### Environment Activation
-```bash
-# Conda
-conda activate renamepy
-# or venv
-source .venv/bin/activate
-```
-
 ### Testing
 ```bash
 # Run all tests (headless; tests against a real ExifTool run if one is installed)
-QT_QPA_PLATFORM=offscreen python -m pytest Tests
+QT_QPA_PLATFORM=offscreen uv run pytest Tests
 
 # Run specific test file
-QT_QPA_PLATFORM=offscreen python -m pytest Tests/test_rename_plan.py
+QT_QPA_PLATFORM=offscreen uv run pytest Tests/test_rename_plan.py
 ```
 Tests never touch the user's real undo journal (`Tests/conftest.py` redirects it to a temp dir).
 
 ### Code Quality
 ```bash
-# Format code (if black is installed)
-black .
-
-# Lint code (if flake8 is installed)
-flake8 modules/
+uv run ruff check modules scripts RenameFiles.py Tests
 ```
 
 ---
@@ -327,7 +316,6 @@ You are performing well when:
 - ✅ User experience is prioritized
 - ✅ Errors are handled appropriately
 - ✅ Documentation is up-to-date
-- ✅ The `renamepy` environment is properly activated
 - ✅ Proposals are presented before implementation
 
 ---

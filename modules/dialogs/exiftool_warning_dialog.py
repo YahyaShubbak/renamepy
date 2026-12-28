@@ -116,8 +116,8 @@ class ExifToolWarningDialog(QDialog):
         if sys.platform == "win32":
             lines.append(
                 "<b>Option A — Automatic setup:</b> "
-                "Run <code>setup_exiftool.ps1</code> from the project folder "
-                "(right-click &rarr; Run with PowerShell).<br><br>"
+                "Close this application, double-click <code>run.bat</code> in "
+                "the project folder and choose <b>Settings</b>.<br><br>"
             )
             lines.append(
                 "<b>Option B — Manual install:</b><br>"

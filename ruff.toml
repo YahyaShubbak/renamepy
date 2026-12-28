@@ -1,7 +1,7 @@
-# Static checks - run with: python -m ruff check modules RenameFiles.py Tests
+# Static checks - run with: uv run ruff check modules scripts RenameFiles.py Tests
 target-version = "py310"
-# Added to ruff's default excludes (.venv, .git, build, ...): the Windows
-# installer's virtual environment and downloaded ExifTool folders.
+# Added to ruff's default excludes (.venv, .git, build, ...): the environment
+# of the old Windows installer and downloaded ExifTool folders.
 extend-exclude = ["renamepy", "exiftool-*"]
 
 [lint]

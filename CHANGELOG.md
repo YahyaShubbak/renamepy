@@ -9,15 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Installers
-- **Miniconda/Anaconda-only Windows users got "Python not found"**: the search listed the conda folder's subfolders and missed its own `python.exe`; conda itself was only looked for on PATH. Both are now found in their default folders.
-- **Project folders with `[ ]` broke the Windows install** (PowerShell read them as wildcards): every file call uses `-LiteralPath`, the ExifTool download goes through the temp folder and is unpacked with .NET (`-OutFile`/`Expand-Archive` have no literal form in PowerShell 5.1), and the app's ExifTool search escapes the path.
-- **Paths with umlauts**: `activate_env.bat` is written as UTF-8 with `chcp 65001`, and Python/conda output is read as UTF-8, so the existing-environment check no longer misses an environment and lets `conda create -y` replace it.
-- **conda environments come from conda-forge with Python 3.12** (Windows and Linux alike): Anaconda's `defaults` channel needs a paid licence in organisations of more than 200 people, and recent conda refuses it until its terms are accepted.
-- **Unattended mode**: `install.bat -Yes` / `./install.sh --yes`, automatic without a terminal. `install.sh` no longer aborts silently without `TERM` or stdin, runs `apt-get update` only after you agreed, and uses `sudo -n` without a terminal instead of waiting for a password.
-- **`install.sh` aborted when `conda` was a symlink or wrapper** (e.g. `/usr/bin/conda` on GitHub's Ubuntu runners): the conda base was guessed as two folders above the executable. It is now asked from conda (`conda info --base`), and without a usable `conda.sh` the installer falls back to a venv. New option `--venv` (like `-ForceVenv` on Windows).
-- A broken environment (no working Python/pip) is offered for recreation with Yes as the default; unknown options are rejected; `install.bat` passes options through and returns the real exit code; the "start manually" hint works in PowerShell; the newest of several ExifTool versions is used.
-- CI runs both installers from folders with spaces and brackets, and weekly.
+### Installation
+- **One file for everything**: `run.sh` (Linux, macOS) or `run.bat` (Windows) installs, starts, updates and uninstalls RenamePy. They replace `install.sh`, `install.bat`, `install.ps1`, `start.bat`, `activate_env.bat` and `setup_exiftool.ps1`. How to change over: see the README.
+- **Always `.venv`, always uv**: no Python has to be installed before, and conda and pip are not used any more. `pyproject.toml` and `uv.lock` replace the `requirements*.txt` files.
+- **Real updates**: the old installers said "Will update packages", but pip left every package alone that was new enough. Now the newest versions that fit together are installed and tested by opening the window and reading a photo; if that fails, the old versions come back.
+- **ExifTool for Windows** is still downloaded with a checksum from exiftool.org, now by `modules/installer.py`. A download without a checksum is never installed; before, it was possible after a question.
+- openSUSE's packages are not installed automatically any more; the README lists them.
+- **CI** installs, starts, updates and uninstalls RenamePy on Linux, macOS and Windows, and tests the newest packages every week.
 
 ### Security
 - **Undo restore validates original names from file metadata**: a crafted `OriginalName`/`PreservedFileName` (e.g. `..\..\Startup\x.bat`) could move a file anywhere when clicking Restore. Only plain file names in the same folder with the same extension are accepted now; ambiguous claims (several files, one name) are skipped, and the full list is shown before restoring.
@@ -57,11 +55,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Impact: Files moved to Desktop instead of original location
   - Fix: Corrected parameter in line 397 of rename_engine.py
 
-### Installation
-- **Windows**: `install.ps1` installed the packages into the system Python instead of the venv (the app then failed to start); validation now imports the packages; "recreate" deletes the Conda env; the ExifTool download URL (exiftool.org now links to SourceForge, the old URL returns 404) is fixed; `start.bat` handles user names with spaces, calls `conda activate` correctly and starts the app without a console window; batch files are CRLF-only via `.gitattributes`.
-- **Linux/macOS**: pressing Enter at "Recreate? [y/N]" deleted the environment; `python3-venv` added for Debian/Ubuntu; Fedora (dnf) and openSUSE (zypper) supported; Python ≥ 3.10 is located automatically; ExifTool via Homebrew on macOS; menu entry in `~/.local/share/applications` with a PNG icon.
-- **CI**: the workflow file was invalid YAML; it now runs the test suite on Linux (Python 3.10–3.13), Windows and macOS with a real ExifTool, plus ShellCheck and PowerShell parsing.
-
 ### Changed
 - **Progress while reading metadata**: before the review, the progress dialog shows "Reading metadata: 450 of 2906 files" with a progress bar and the estimated time left, instead of an indeterminate bar for the whole read. Cancel now takes effect within one ExifTool batch (50 files) instead of after all files were read.
 - The **continuous counter** option is always visible (below the date options) instead of hidden under "Advanced options".
@@ -69,7 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Preview = result**: the planning logic moved into `RenamePlanner` (no Qt dependency); the interactive preview uses the same code, so sanitizing, fallbacks (`Unknown-Camera`) and per-file shooting settings always match. Preview components are identified by id, so identical texts (e.g. prefix = additional) no longer break reordering.
 - **Themes**: Light/Dark also set a matching palette (alternating table rows, collapsible header and info boxes were unreadable in Dark); "System" follows the platform's dark mode, also when it changes at runtime; status colours are chosen per theme. The options column scrolls instead of squeezing the advanced options on top of each other.
 - **Performance**: timestamp-sync backups are journaled in chunks (3000 files: 0.2 s instead of 21 s); the EXIF time shift reads, shifts and verifies 50 files per ExifTool call instead of one process per file.
-- Dependencies are bounded (`PyQt6>=6.5,<7`, `PyExifTool>=0.5.5,<0.6`); `requirements-dev.txt` for tests; CI also runs the tests with the lowest supported versions.
+- Dependencies are bounded (`PyQt6>=6.5,<7`, `PyExifTool>=0.5.5,<0.6`); CI also runs the tests with the lowest supported versions.
 - **Code Refactoring Phase 2**: Split large functions into focused helper functions for better maintainability
   - `on_rename_finished`: 198→40 lines (3 helpers)
   - `undo_rename_action`: 270→120 lines (4 helpers)

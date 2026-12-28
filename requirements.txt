@@ -1,8 +1,0 @@
-# Runtime dependencies. The ranges are tested in CI: the lower bounds in the
-# "minimum versions" job, the newest releases in the regular test matrix.
-
-# GUI framework (6.5+ for automatic dark-mode detection)
-PyQt6>=6.5,<7
-
-# ExifTool wrapper (ExifTool itself is installed separately, see README)
-PyExifTool>=0.5.5,<0.6

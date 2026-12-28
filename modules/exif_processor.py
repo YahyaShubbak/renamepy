@@ -233,9 +233,9 @@ def find_exiftool_path():
     # 1) Search for project-local exiftool folders with flexible names (exiftool-*)
     # glob.escape: a "[...]" in the install path ("Fotos [2024]\renamepy")
     # would otherwise be read as a character class and match nothing.
-    # Newest version first: setup_exiftool.ps1 adds one exiftool-<ver>_64
-    # folder per release, and the first glob match was the oldest one (and
-    # "13.100" would sort before "13.59" as text).
+    # Newest version first: there may be one exiftool-<ver>_64 folder per
+    # release, and the first glob match was the oldest one (and "13.100"
+    # would sort before "13.59" as text).
     def _version_key(folder: str) -> tuple[int, ...]:
         match = re.search(r"(\d+(?:\.\d+)*)", os.path.basename(folder))
         return tuple(int(part) for part in match.group(1).split(".")) if match else ()
@@ -254,7 +254,9 @@ def find_exiftool_path():
 
     # 2) Check system PATH using shutil.which
     for name in ("exiftool.exe", "exiftool"):
-        which_path = shutil.which(name)
+        # Arch Linux: the folder is on PATH only after the next login, if
+        # Perl has just been installed together with ExifTool.
+        which_path = shutil.which(name) or shutil.which(name, path="/usr/bin/vendor_perl")
         if which_path and verify_exiftool(which_path):
             log.debug(f"ExifTool located on PATH: {which_path}")
             return which_path
