@@ -24,6 +24,12 @@ exclude-newer = "7 days"
 
 [tool.launcher]
 title = "RenamePy"
+banner = '''
+█▀█ █▀▀ █▄ █ ▄▀█ █▀▄▀█ █▀▀ █▀█ █▄█
+█▀▄ ██▄ █ ▀█ █▀█ █ ▀ █ ██▄ █▀▀  █
+
+IMG_0042.JPG  ──►  2025-07-25-A7R3-vacation-001.jpg
+'''
 start = ["python", "RenameFiles.py"]
 check = ["python", "scripts/check.py"]
 setup = ["python", "-m", "modules.installer", "setup"]
