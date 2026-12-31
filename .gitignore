@@ -59,6 +59,7 @@ logs/
 # Configuration files with sensitive data
 config.ini
 settings.json
+!.claude/settings.json
 
 # Compiled executables (if using PyInstaller later)
 *.exe
